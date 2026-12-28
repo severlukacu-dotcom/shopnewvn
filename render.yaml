@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: promart-shopnewvn
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "24.22.3"
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: PROMART_DEMO
+        value: "true"
+      - key: PROMART_CONFIG_KEY
+        generateValue: true
+      - key: PROMART_ADMIN_PASSWORD
+        generateValue: true

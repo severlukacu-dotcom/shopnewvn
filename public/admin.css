@@ -1,0 +1,393 @@
+.back {
+  margin-left: auto;
+}
+.admin-login {
+  display: grid;
+  grid-template-columns: 43% 1fr;
+  max-width: 880px;
+  margin: clamp(30px, 9vh, 110px) auto;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: white;
+  overflow: hidden;
+  box-shadow: 0 16px 50px #00332609;
+}
+.admin-art {
+  position: relative;
+  isolation: isolate;
+  padding: 48px 40px;
+  background: linear-gradient(140deg, #043d33, #008565);
+  color: white;
+}
+.admin-art svg {
+  width: 60px;
+  height: 60px;
+  stroke-width: 1.5;
+  padding: 10px;
+  border-radius: 17px;
+  background: #ffffff20;
+}
+.admin-art h1 {
+  color: white;
+  font-size: 44px;
+  margin-top: 45px;
+  letter-spacing: -1.6px;
+}
+.admin-art p {
+  color: #daf9e9;
+  font-size: 15px;
+}
+.admin-form {
+  padding: 48px;
+}
+.admin-form p {
+  margin-bottom: 24px;
+}
+#switch {
+  margin: 24px auto 0;
+  color: var(--green);
+}
+.page-heading {
+  margin: 32px 0 24px;
+}
+.page-heading small {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+.metrics > div,
+.gateway,
+.panel {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.metrics > div {
+  display: grid;
+  gap: 9px;
+  grid-template-columns: 40px 1fr;
+  padding: 22px;
+  align-items: center;
+}
+.metrics b {
+  font-size: 24px;
+  grid-column: 1/-1;
+  overflow-wrap: anywhere;
+}
+.metrics span {
+  font-size: 13px;
+  color: #52655f;
+}
+.metrics svg,
+.gateway svg {
+  color: var(--green);
+  padding: 9px;
+  width: 38px;
+  height: 38px;
+  background: #e6f8ef;
+  border-radius: 11px;
+}
+.gateway {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  padding: 16px 20px;
+  margin: 20px 0;
+  background: #edf9f3;
+  border-color: #d0ecdf;
+}
+.gateway svg {
+  background: white;
+  flex-shrink: 0;
+}
+.gateway small {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  margin-top: 3px;
+}
+.panel {
+  margin-bottom: 40px;
+  overflow: hidden;
+}
+.tools {
+  padding: 16px 20px;
+  gap: 15px;
+}
+.tools nav,
+.tools .search {
+  margin: 0;
+}
+.tools .search {
+  max-width: 310px;
+}
+nav button {
+  border: 0;
+  border-radius: 10px;
+}
+.current {
+  background: #e0f6ed;
+  color: var(--green);
+}
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+th,
+td {
+  text-align: left;
+  padding: 16px 20px;
+  border-top: 1px solid var(--line);
+  line-height: 1.65;
+}
+td {
+  overflow-wrap: anywhere;
+  max-width: 320px;
+}
+th {
+  font-weight: 600;
+  background: #f4f8f6;
+  color: #5c6c66;
+}
+td button.primary,
+td button.outline {
+  padding: 8px 13px;
+  white-space: nowrap;
+}
+@media (max-width: 900px) {
+  .metrics {
+    grid-template-columns: 1fr 1fr;
+  }
+  .admin-form {
+    padding: 32px 25px;
+  }
+  .tools {
+    flex-wrap: wrap;
+  }
+  .tools .search {
+    flex: 1 1 230px;
+  }
+}
+@media (max-width: 760px) {
+  .bar {
+    font-size: 12px;
+  }
+  .brand {
+    margin: 0;
+  }
+  .bar .back {
+    margin-left: auto;
+  }
+  .admin-login {
+    display: block;
+    margin: 20px auto;
+    max-width: 460px;
+  }
+  .admin-art {
+    padding: 22px 25px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+  .admin-art h1 {
+    font-size: 25px;
+    margin: 0;
+  }
+  .admin-art p {
+    display: none;
+  }
+  .admin-form {
+    padding: 25px 20px;
+  }
+  .page-heading {
+    margin-top: 20px;
+    flex-wrap: wrap;
+  }
+  .metrics {
+    gap: 9px;
+  }
+  .metrics > div {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    padding: 14px;
+    min-width: 0;
+  }
+  .metrics b {
+    font-size: 17px;
+    max-width: 100%;
+  }
+  .tools {
+    padding: 12px;
+  }
+  .tools .search {
+    max-width: none;
+  }
+  nav {
+    width: 100%;
+    gap: 3px;
+  }
+  nav button {
+    font-size: 12px;
+    padding: 9px;
+  }
+  table,
+  tbody,
+  tr {
+    display: block;
+  }
+  tr {
+    padding: 10px 15px;
+    border-top: 1px solid var(--line);
+  }
+  thead {
+    display: none;
+  }
+  td {
+    display: flex;
+    justify-content: space-between;
+    gap: 15px;
+    max-width: none;
+    padding: 6px 0;
+    border: none;
+    text-align: right;
+  }
+  td:before {
+    content: attr(data-label);
+    color: #607069;
+    flex-shrink: 0;
+  }
+}
+.gateway {
+  flex-wrap: wrap;
+}
+.gateway > div {
+  flex: 1;
+  min-width: 180px;
+}
+.gateway button {
+  min-height: 40px;
+}
+.gateway button svg,
+td button svg {
+  background: none;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+}
+.tools {
+  flex-wrap: wrap;
+}
+.tools nav {
+  gap: 3px;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.tools nav button {
+  padding: 11px 13px;
+}
+.tools .primary {
+  order: 3;
+  padding: 11px 15px;
+}
+.tools .search {
+  flex: 1 0 200px;
+  margin-left: auto;
+  padding: 10px 12px;
+}
+.prod {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.prod-logo {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  background: #e9f8f2;
+  color: var(--green);
+  border-radius: 12px;
+}
+.prod-logo s {
+  width: 25px;
+}
+.prod > div:last-child {
+  min-width: 0;
+}
+#editor {
+  width: min(520px, 94%);
+}
+#editor form,
+#editor label {
+  min-width: 0;
+}
+#editor input,
+#editor textarea,
+#editor select {
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+  font-weight: 400;
+  background: white;
+  line-height: 1.4;
+  padding: 11px 12px;
+  color: inherit;
+  border: 1px solid #dbe6e1;
+  border-radius: 10px;
+  resize: vertical;
+}
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.save-row,
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.save-row {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+#editor .switch input {
+  width: 18px;
+  accent-color: var(--green);
+}
+.hint {
+  background: #edf9f3;
+  border-radius: 10px;
+  padding: 13px;
+  color: #11634c;
+  font-size: 13px;
+  line-height: 1.55;
+}
+@media (max-width: 760px) {
+  .tools nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .tools .primary,
+  .tools .search {
+    width: 100%;
+    max-width: none;
+  }
+  .gateway button {
+    width: 100%;
+  }
+  .prod-logo {
+    display: none;
+  }
+  #editor input,
+  #editor select,
+  #editor textarea {
+    font-size: 15px;
+  }
+}

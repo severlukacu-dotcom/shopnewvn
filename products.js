@@ -1,0 +1,36 @@
+const products = [
+  ['ChatGPT Plus', 'openai', 149, 250, 1, 'AI', 'Soạn thảo, phân tích tệp và tạo hình ảnh với AI.'],
+  [
+    'YouTube Premium',
+    'youtube',
+    39,
+    79,
+    1,
+    'Giải trí',
+    'Xem video không quảng cáo, phát nền và tải xuống ngoại tuyến.',
+  ],
+  ['Canva Pro', 'canva', 99, 199, 12, 'Thiết kế', 'Kho mẫu cao cấp, xóa nền và bộ nhận diện thương hiệu.'],
+  [
+    'Adobe Lightroom',
+    'adobelightroom',
+    129,
+    299,
+    12,
+    'Thiết kế',
+    'Chỉnh màu, xử lý ảnh RAW và đồng bộ thư viện ảnh.',
+  ],
+  ['Spotify Premium', 'spotify', 35, 59, 1, 'Giải trí', 'Nghe nhạc ngoại tuyến và không quảng cáo.'],
+  ['Gemini Advanced', 'googlegemini', 119, 249, 1, 'AI', 'Trợ lý AI cho nghiên cứu và sáng tạo.'],
+  ['Netflix Premium', 'netflix', 89, 120, 1, 'Giải trí', 'Xem phim và chương trình giải trí chất lượng cao.'],
+  ['Notion Plus', 'notion', 159, 250, 1, 'Công việc', 'Quản lý tài liệu và cộng tác theo nhóm.'],
+].map(([name, logo, price, old, months, category, desc], id) => ({
+  id,
+  name,
+  logo,
+  price: price * 1000,
+  old: old * 1000,
+  months,
+  category,
+  desc,
+}))
+module.exports = products

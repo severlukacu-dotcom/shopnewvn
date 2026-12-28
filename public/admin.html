@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quản trị • ProMart</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/admin.css" />
+    <script defer src="/lucide.js"></script>
+    <script defer src="/common.js"></script>
+    <script defer src="/admin.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/"
+          ><span><i data-lucide="shopping-bag"></i><b>ϟ</b></span
+          >Pro<em>Mart</em></a
+        >
+        <a class="back" href="/"><i data-lucide="store"></i> Cửa hàng</a>
+        <button id="logout" hidden><i data-lucide="log-out"></i> Đăng xuất</button>
+      </div>
+    </header>
+    <main class="wrap" id="admin"></main>
+    <dialog id="editor" aria-labelledby="editorTitle"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

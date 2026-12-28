@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ProMart – Cửa hàng tài khoản Premium</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/lucide.js"></script>
+    <script defer src="/common.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <aside id="demo" hidden>
+      Bản thử miễn phí · Không nhận tiền thật. Dữ liệu có thể bị xóa khi máy chủ khởi động lại.
+    </aside>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/"
+          ><span><i data-lucide="shopping-bag"></i><b>ϟ</b></span
+          >Pro<em>Mart</em></a
+        >
+        <label class="search"
+          ><i data-lucide="search"></i
+          ><input
+            type="search"
+            id="query"
+            aria-label="Tìm sản phẩm"
+            placeholder="Tìm kiếm tài khoản, sản phẩm..."
+        /></label>
+        <button data-do="wallet" aria-label="Ví của tôi">
+          <i data-lucide="wallet"></i><span>Ví của tôi</span>
+        </button>
+        <button data-do="orders" aria-label="Đơn hàng">
+          <i data-lucide="package"></i><span>Đơn hàng</span>
+        </button>
+        <button data-do="cart" class="bag" aria-label="Giỏ hàng">
+          <i data-lucide="shopping-cart"></i><span>Giỏ hàng</span><small id="count">0</small>
+        </button>
+        <button class="primary" data-do="account" aria-label="Tài khoản">
+          <i data-lucide="user-round"></i><span id="username">Đăng nhập</span>
+        </button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <section class="hero">
+          <div class="copy">
+            <b class="tag"><i data-lucide="sparkles"></i> ƯU ĐÃI ĐẶC BIỆT</b>
+            <h1>Tài khoản Premium<br /><em>Giá tốt mỗi ngày</em></h1>
+            <button class="primary" data-do="browse">Khám phá ngay <i data-lucide="arrow-right"></i></button>
+          </div>
+          <div class="art" aria-hidden="true">
+            <div class="platform"></div>
+            <div class="tile gpt"><s style="--icon: url(/icons/openai.svg)"></s></div>
+            <div class="tile yt"><b></b></div>
+            <div class="tile cv"><s style="--icon: url(/icons/canva.svg)"></s></div>
+            <div class="tile lr">Lr</div>
+            <div class="tile sp"><s style="--icon: url(/icons/spotify.svg)"></s></div>
+            <strong>✦</strong><strong>✦</strong><strong>✦</strong>
+          </div>
+        </section>
+        <section class="wallet-card">
+          <div class="row">
+            <b><i data-lucide="wallet"></i> Ví ProMart</b><i data-lucide="nfc"></i>
+          </div>
+          <div class="funds">
+            <span
+              >Số dư khả dụng
+              <button data-do="visibility" aria-label="Ẩn hoặc hiện số dư" id="eye">
+                <i data-lucide="eye"></i></button
+            ></span>
+            <strong id="balance">••• ••• đ</strong>
+          </div>
+          <div class="wallet-actions">
+            <button data-do="topup"><i data-lucide="circle-plus"></i>Nạp tiền</button>
+            <button data-do="wallet"><i data-lucide="history"></i>Lịch sử</button>
+          </div>
+        </section>
+      </div>
+      <section id="catalog">
+        <div class="row">
+          <h2>Sản phẩm nổi bật</h2>
+          <label class="sorting"
+            ><i data-lucide="arrow-down-up"></i>
+            <select id="sort" aria-label="Sắp xếp">
+              <option value="0">Phổ biến nhất</option>
+              <option value="1">Giá thấp đến cao</option>
+              <option value="-1">Giá cao đến thấp</option>
+            </select></label
+          >
+        </div>
+        <nav id="filters" aria-label="Danh mục sản phẩm"></nav>
+        <div id="grid"></div>
+      </section>
+      <section class="benefits">
+        <button data-do="help">
+          <i data-lucide="qr-code"></i><span>Chuyển khoản<small>Quét VietQR qua payOS</small></span>
+        </button>
+        <button data-do="topup">
+          <i data-lucide="zap"></i><span>Mua nhanh<small>Thanh toán bằng ví</small></span>
+        </button>
+        <button data-do="orders">
+          <i data-lucide="package-check"></i><span>Đơn hàng<small>Theo dõi trạng thái</small></span>
+        </button>
+        <button data-do="help">
+          <i data-lucide="circle-help"></i><span>Hỗ trợ<small>Hướng dẫn mua hàng</small></span>
+        </button>
+      </section>
+      <footer>
+        <span>© ProMart</span><button data-do="help">Hướng dẫn mua hàng</button
+        ><a href="/admin"><i data-lucide="shield-user"></i> Quản trị</a>
+      </footer>
+    </main>
+    <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

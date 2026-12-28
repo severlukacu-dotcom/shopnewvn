@@ -1,0 +1,266 @@
+const root = $('#admin')
+let data
+let tab = 'products'
+let register = false
+const tabs = { products: 'Sản phẩm', orders: 'Đơn hàng', transactions: 'Giao dịch', customers: 'Khách hàng' }
+function auth() {
+  data = null
+  $('#logout').hidden = true
+  root.innerHTML = `<section class="admin-login">
+    <div class="admin-art">
+      ${icon('shield-check')}
+      <h1>Quản trị<br>ProMart</h1>
+      <p>Theo dõi đơn hàng, giao dịch payOS và số dư ví khách hàng.</p>
+    </div>
+    <div class="admin-form">
+      <h2>${register ? 'Tạo tài khoản quản trị' : 'Đăng nhập quản trị'}</h2>
+      <p>Khu vực dành riêng cho quản trị viên.</p>
+      ${authForm(register, true)}
+      <button id="switch">${register ? 'Đã có tài khoản? Đăng nhập' : 'Tạo tài khoản quản trị'}</button>
+    </div>
+  </section>`
+  $('#switch').onclick = () => {
+    register = !register
+    auth()
+  }
+  paint()
+  bindAuth(register, true, dashboard)
+}
+async function dashboard() {
+  try {
+    data = await api('admin/dashboard')
+  } catch (err) {
+    if (err.status === 401) return auth()
+    throw err
+  }
+  $('#logout').hidden = false
+  const sum = (rows) => rows.reduce((total, r) => total + r.amount, 0)
+  const paid = data.transactions.filter((p) => p.status === 'paid')
+  const metrics = [
+    ['Doanh thu đơn hàng', money(sum(paid.filter((p) => p.orderId))), 'chart-no-axes-combined'],
+    [
+      'Đơn chờ giao',
+      data.orders.filter((o) => o.status === 'paid' && o.state === 'Đã thanh toán').length,
+      'package',
+    ],
+    ['Tổng nạp ví', money(sum(paid.filter((p) => !p.orderId))), 'wallet'],
+    ['Khách hàng', data.customers.length, 'users'],
+  ]
+  root.innerHTML = `
+    <div class="row page-heading"><div><h2>Tổng quan cửa hàng</h2><small>${escapeText(data.email)}</small></div><button class="outline" id="refresh">${icon('refresh-cw')} Làm mới</button></div>
+    <div class="metrics">${metrics.map(([name, n, i]) => `<div>${icon(i)}<span>${name}</span><b>${n}</b></div>`).join('')}</div>
+    <div class="gateway">${icon('landmark')}<div><b>payOS · ${data.settings.demo ? 'Bản thử miễn phí' : data.payos ? 'Đang bật' : data.settings.hasKeys ? 'Đang tắt' : 'Chưa cấu hình'}</b>
+    <small>${data.settings.demo ? 'Không nhận tiền thật. Các thay đổi có thể mất khi máy chủ khởi động lại.' : data.settings.webhook ? 'Webhook · ' + escapeText(data.settings.webhook) : 'Thiết lập kênh chuyển khoản và nạp ví.'}</small></div>
+    <button class="outline" id="config">${icon('settings-2')} Cấu hình API</button></div>
+    <div class="panel">
+      <div class="row tools"><nav>${Object.entries(tabs)
+        .map(([name, label]) => `<button data-tab="${name}">${label}</button>`)
+        .join('')}</nav>
+      <button class="primary" id="newProduct" hidden>${icon('plus')} Thêm sản phẩm</button>
+      <label class="search">${icon('search')}<input id="find" type="search" aria-label="Tìm kiếm" placeholder="Tìm theo mã hoặc email"></label></div>
+      <div id="records"></div>
+    </div>`
+  $('#refresh').onclick = dashboard
+  $('#newProduct').onclick = () => editProduct()
+  $('#config').onclick = editGateway
+  $('#find').oninput = table
+  for (const b of root.querySelectorAll('[data-tab]'))
+    b.onclick = () => {
+      tab = b.dataset.tab
+      $('#find').value = ''
+      table()
+    }
+  table()
+  paint()
+}
+function table() {
+  for (const b of root.querySelectorAll('[data-tab]')) b.classList.toggle('current', b.dataset.tab === tab)
+  $('#newProduct').hidden = tab !== 'products'
+  $('#find').placeholder = tab === 'products' ? 'Tìm tên hoặc danh mục' : 'Tìm theo mã hoặc email'
+  const filter = $('#find').value.trim().toLowerCase()
+  const fields = {
+    products: ['Sản phẩm', 'Danh mục', 'Giá bán', 'Trạng thái', 'Thao tác'],
+    orders: ['Đơn hàng', 'Sản phẩm', 'Tổng tiền', 'Trạng thái', 'Thao tác'],
+    transactions: ['Giao dịch', 'Loại', 'Số tiền', 'Trạng thái', 'Thao tác'],
+    customers: ['Email', 'Số dư ví'],
+  }[tab]
+  const rows = data[tab].filter((r) =>
+    [r.email, r.code, r.id, r.state, states[r.status], r.name, r.category]
+      .join(' ')
+      .toLowerCase()
+      .includes(filter),
+  )
+  const cells = rows.map((r) => {
+    if (tab === 'products')
+      return [
+        `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>Gói ${r.months} tháng</small></div></div>`,
+        escapeText(r.category),
+        `<b>${money(r.price)}</b>${r.old > r.price ? `<small><del>${money(r.old)}</del></small>` : ''}`,
+        badge(r.active ? 'paid' : '', '' + (r.active ? 'Đang bán' : 'Đã ẩn')),
+        `<button class="outline" data-product="${r.id}">${icon('pencil')} Chỉnh sửa</button>`,
+      ]
+    const email = escapeText(r.email)
+    if (tab === 'customers') return [email, money(r.balance)]
+    const details = `<b>#${r.code || r.id.slice(0, 8)}</b><small>${email}</small><small>${dateText(r.created)}</small>`
+    const method = r.method === 'payos' ? 'payOS' : r.method === 'wallet' ? 'Ví ProMart' : 'Thử nghiệm'
+    const check = ['pending', 'review'].includes(r.status)
+      ? `<button class="outline" data-check="${r.code}">Đối soát</button>`
+      : '—'
+    if (tab === 'transactions')
+      return [
+        details,
+        (r.orderId ? 'Mua hàng' : 'Nạp ví') + ' · ' + method,
+        money(r.amount),
+        badge(r.status),
+        check,
+      ]
+    const complete = r.status === 'paid' && r.state === 'Đã thanh toán'
+    return [
+      details,
+      r.items.map((p) => escapeText(p.name) + ' × ' + p.q).join('<br>'),
+      money(r.total) + '<small>' + method + '</small>',
+      badge(r.status, r.state),
+      complete ? `<button class="primary" data-complete="${r.id}">Đã giao</button>` : check,
+    ]
+  })
+  $('#records').innerHTML =
+    `<table><thead><tr>${fields.map((s) => '<th>' + s + '</th>').join('')}</tr></thead>
+    <tbody>${cells.map((row) => '<tr>' + row.map((s, i) => `<td data-label="${fields[i]}"><div>${s}</div></td>`).join('') + '</tr>').join('')}</tbody></table>
+    ${rows.length ? '' : '<div class="empty">Chưa có dữ liệu phù hợp.</div>'}`
+  paint()
+}
+root.addEventListener('click', async (e) => {
+  const edit = e.target.closest('[data-product]')
+  if (edit) return editProduct(data.products.find((p) => p.id === Number(edit.dataset.product)))
+  const b = e.target.closest('[data-check],[data-complete]')
+  if (!b) return
+  const id = b.dataset.complete
+  if (id && !confirm('Bạn đã giao đầy đủ sản phẩm cho khách và muốn hoàn tất đơn này?')) return
+  b.disabled = true
+  try {
+    await api(id ? 'admin/orders/' + id + '/complete' : 'admin/payments/' + b.dataset.check + '/check', {})
+    await dashboard()
+    notify(id ? 'Đã hoàn tất đơn hàng.' : 'Đã kiểm tra với payOS.')
+  } catch (err) {
+    if (err.status === 401) auth()
+    showError(err)
+  } finally {
+    b.disabled = false
+  }
+})
+$('#logout').onclick = async () => {
+  await api('admin/logout', {})
+  register = false
+  tab = 'products'
+  auth()
+}
+const editor = $('#editor')
+editor.onclose = () => {
+  editor.replaceChildren()
+}
+function edit(title, content, label, submit) {
+  editor.innerHTML = `<div class="row"><h2 id="editorTitle">${title}</h2>
+    <button class="close" aria-label="Đóng">${icon('x')}</button></div>
+    <form autocomplete="off">${content}<small role="alert" class="error"></small>
+    <div class="save-row"><button type="button" class="outline">Hủy</button>
+    <button class="primary" type="submit">${icon('check')} ${label}</button></div></form>`
+  const form = editor.querySelector('form')
+  const buttons = editor.querySelectorAll('button')
+  for (const button of editor.querySelectorAll('.close,.save-row .outline'))
+    button.onclick = () => editor.close()
+  form.onsubmit = async (e) => {
+    e.preventDefault()
+    const action = e.submitter?.value
+    if (
+      action === 'confirm' &&
+      !confirm(
+        'Đăng ký webhook cho cấu hình đã lưu? Thao tác này có thể thay thế webhook hiện tại của kênh payOS.',
+      )
+    )
+      return
+    const error = form.querySelector('.error')
+    error.textContent = ''
+    for (const b of buttons) b.disabled = true
+    try {
+      const message = await submit(Object.fromEntries(new FormData(form)), action)
+      editor.close()
+      await dashboard()
+      notify(message)
+    } catch (err) {
+      if (err.status === 401) {
+        editor.close()
+        auth()
+        return
+      }
+      error.textContent = err.status ? err.message : 'Chưa thể lưu thay đổi. Hãy thử lại.'
+    } finally {
+      for (const b of buttons) b.disabled = false
+    }
+  }
+  paint()
+  editor.showModal()
+  editor.scrollTop = 0
+}
+function editProduct(p) {
+  const option = (value, text, current) =>
+    `<option value="${escapeText(value)}" ${current === value ? 'selected' : ''}>${escapeText(text)}</option>`
+  edit(
+    p ? 'Chỉnh sửa sản phẩm' : 'Thêm sản phẩm',
+    `
+    <label>Tên sản phẩm<input name="name" required maxlength="80" placeholder="Ví dụ: Figma Professional" value="${escapeText(p?.name || '')}"></label>
+    <div class="field-pair">
+      <label>Danh mục<select name="category">${data.categories.map((c) => option(c, c, p?.category)).join('')}</select></label>
+      <label>Biểu tượng<select name="logo">${Object.entries(data.logos)
+        .map(([k, v]) => option(k, v, p?.logo))
+        .join('')}</select></label>
+      <label>Giá bán (đ)<input type="number" required min="2000" max="100000000" name="price" placeholder="99000" value="${p?.price || ''}"></label>
+      <label>Giá gốc (đ)<input type="number" min="2000" max="100000000" name="old" placeholder="Không bắt buộc" value="${p?.old > p?.price ? p.old : ''}"></label>
+      <label>Thời hạn (tháng)<input type="number" required name="months" min="1" max="120" value="${p?.months || 1}"></label>
+      <label>Trạng thái<select name="active">${option('1', 'Đang bán', String(p?.active ?? 1))}${option('0', 'Đã ẩn', String(p?.active))}</select></label>
+    </div>
+    <label>Mô tả<textarea name="desc" required maxlength="1000" rows="3" placeholder="Quyền lợi và điều kiện sử dụng">${escapeText(p?.desc || '')}</textarea></label>
+    <small>Để trống giá gốc nếu không giảm giá. Các đơn đã tạo giữ nguyên giá khi đặt.</small>`,
+    p ? 'Lưu thay đổi' : 'Thêm sản phẩm',
+    async (f) => {
+      await api('admin/products' + (p ? '/' + p.id : ''), {
+        ...f,
+        price: +f.price,
+        old: f.old ? +f.old : null,
+        months: +f.months,
+        active: f.active === '1',
+        version: p?.version,
+      })
+      return p ? 'Đã cập nhật sản phẩm.' : 'Đã thêm sản phẩm.'
+    },
+  )
+}
+function editGateway() {
+  const s = data.settings
+  const key = (
+    name,
+    title,
+  ) => `<label>${title}<input type="password" autocomplete="new-password" spellcheck="false"
+    name="${name}" minlength="8" maxlength="512" ${s.hasKeys ? '' : 'required'} placeholder="${s.hasKeys ? 'Đã lưu · Để trống để giữ nguyên' : s.demo ? 'Chỉ nhập dữ liệu giả' : 'Nhập ' + title}"></label>`
+  edit(
+    'Cấu hình API payOS',
+    `
+    <div class="hint">${s.demo ? 'Bản thử công khai không nhận thanh toán. Chỉ nhập khóa giả để thử giao diện.' : s.writable ? 'Khóa được mã hóa trên máy chủ. Sau khi lưu, bạn không thể xem lại các giá trị này.' : 'Cần đặt PROMART_CONFIG_KEY trên máy chủ để lưu cấu hình.'}</div>
+    <label>Địa chỉ website<input type="url" name="origin" value="${escapeText(s.origin || location.origin)}" required placeholder="https://shop.example.com"></label>
+    ${key('PAYOS_CLIENT_ID', 'Client ID')}${key('PAYOS_API_KEY', 'API Key')}${key('PAYOS_CHECKSUM_KEY', 'Checksum Key')}
+    <label class="switch"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''} ${s.demo ? 'disabled' : ''}>Nhận chuyển khoản và nạp ví</label>
+    ${s.webhook ? `<small class="break">Webhook đã lưu · ${escapeText(s.webhook)}</small>` : ''}
+    <label>Mật khẩu quản trị<input name="password" type="password" required autocomplete="current-password" placeholder="Nhập lại để xác nhận"></label>
+    ${!s.demo && s.hasKeys ? '<button type="submit" class="outline" value="confirm">Đăng ký webhook đã lưu với payOS</button>' : ''}
+    ${s.updated ? `<small>Cập nhật lần cuối · ${dateText(s.updated)}</small>` : ''}`,
+    'Lưu cấu hình',
+    async (f, action) => {
+      if (action === 'confirm') {
+        await api('admin/payos/confirm', { password: f.password })
+        return 'payOS đã xác nhận webhook.'
+      }
+      await api('admin/payos', { ...f, enabled: f.enabled === 'on' })
+      return 'Đã lưu cấu hình payOS.'
+    },
+  )
+}
+dashboard()
