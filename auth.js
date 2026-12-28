@@ -1,7 +1,7 @@
 const { randomBytes, createHash, scrypt, timingSafeEqual } = require('node:crypto')
 const derive = require('node:util').promisify(scrypt)
 const { rateLimit } = require('express-rate-limit')
-const { atomic, ShopError } = require('./database')
+const { ShopError } = require('./database')
 
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 
@@ -32,12 +32,13 @@ function installAuth(app, db, secure) {
     const pattern = new RegExp('(?:^|; *)' + cookie + '=([a-f0-9]{64})(?:;|$)')
     const token = (req) => digest(req.headers.cookie?.match(pattern)?.[1] || '')
 
-    app.use(base, (req, res, next) => {
-      const session = db
-        .prepare('SELECT email FROM ' + sessions + ' WHERE token=? AND expires>?')
-        .get(token(req), Date.now())
-      if (admin) req.admin = session?.email
-      else req.email = session?.email
+    app.use(base, async (req, res, next) => {
+      if (!pattern.test(req.headers.cookie || '')) return next()
+      const session = await db.one(sessions, { token: token(req) })
+      if (session && session.expires > Date.now()) {
+        if (admin) req.admin = session.email
+        else req.email = session.email
+      }
       next()
     })
     app.post(base + '/auth', attempts, async (req, res) => {
@@ -54,37 +55,41 @@ function installAuth(app, db, secure) {
       ) {
         throw new ShopError(400, 'Kiểm tra địa chỉ email và độ dài mật khẩu.')
       }
-      const user = db.prepare('SELECT * FROM ' + users + ' WHERE email=?').get(email)
+      const user = await db.one(users, { email })
       const salt = register || !user ? randomBytes(16).toString('hex') : user.salt
       const key = await derive(password, salt, 64)
       const sid = randomBytes(32).toString('hex')
-      atomic(db, () => {
-        if (register) {
-          if (admin) {
-            const valid =
-              typeof invite === 'string' &&
-              db
-                .prepare('DELETE FROM admin_invite WHERE digest=? AND expires>?')
-                .run(digest(invite.trim()), Date.now()).changes
-            if (!valid) throw new ShopError(403, 'Mã tạo tài khoản quản trị không hợp lệ hoặc đã hết hạn.')
-          }
-          if (
-            !db
-              .prepare('INSERT OR IGNORE INTO ' + users + ' VALUES(?,?,?)')
-              .run(email, salt, key.toString('hex')).changes
+      try {
+        await db.transaction(async (tx) => {
+          if (register) {
+            if (admin) {
+              const digestValue = typeof invite === 'string' ? digest(invite.trim()) : ''
+              const invitation = await tx.one('admin_invite', { slot: 1, digest: digestValue })
+              if (!invitation || invitation.expires <= Date.now())
+                throw new ShopError(403, 'Mã tạo tài khoản quản trị không hợp lệ hoặc đã hết hạn.')
+              await tx.remove('admin_invite', { slot: 1, digest: digestValue })
+            }
+            if (user || (await tx.one(users, { email }))) throw new ShopError(409, 'Email đã được đăng ký.')
+            await tx.insert(users, { email, salt, hash: key.toString('hex') })
+          } else if (
+            !user ||
+            !timingSafeEqual(key, Buffer.from(user.hash, 'hex')) ||
+            !(await tx.one(users, { email, hash: user.hash }))
           ) {
-            throw new ShopError(409, 'Email đã được đăng ký.')
+            throw new ShopError(401, 'Email hoặc mật khẩu không chính xác.')
           }
-        } else if (!user || !timingSafeEqual(key, Buffer.from(user.hash, 'hex'))) {
-          throw new ShopError(401, 'Email hoặc mật khẩu không chính xác.')
-        }
-        db.prepare('DELETE FROM ' + sessions + ' WHERE token=? OR expires<=?').run(token(req), Date.now())
-        db.prepare('INSERT INTO ' + sessions + ' VALUES(?,?,?)').run(digest(sid), email, Date.now() + maxAge)
-      })
+          await tx.remove(sessions, { token: token(req) })
+          await tx.cleanSessions(sessions)
+          await tx.insert(sessions, { token: digest(sid), email, expires: Date.now() + maxAge })
+        })
+      } catch (err) {
+        if (err.code === 11000) throw new ShopError(409, 'Email đã được đăng ký.')
+        throw err
+      }
       res.cookie(cookie, sid, { ...cookieOptions, maxAge }).json({ email })
     })
-    app.post(base + '/logout', (req, res) => {
-      db.prepare('DELETE FROM ' + sessions + ' WHERE token=?').run(token(req))
+    app.post(base + '/logout', async (req, res) => {
+      await db.remove(sessions, { token: token(req) })
       res.clearCookie(cookie, cookieOptions).json({})
     })
   }

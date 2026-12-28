@@ -1,0 +1,113 @@
+const { MongoClient } = require('mongodb')
+
+const unique = {
+  users: 'email',
+  admins: 'email',
+  sessions: 'token',
+  admin_sessions: 'token',
+  admin_invite: 'slot',
+  products: 'id',
+  payos_settings: 'id',
+  orders: 'id',
+  payments: 'code',
+  wallet_entries: 'code',
+}
+
+async function mongo(uri, name) {
+  const client = new MongoClient(uri, {
+    serverSelectionTimeoutMS: 10000,
+    maxPoolSize: 12,
+    promoteBuffers: true,
+    retryWrites: true,
+    writeConcern: { w: 'majority' },
+  })
+  const db = client.db(name)
+  try {
+    await client.connect()
+    const hello = await db.command({ hello: 1 })
+    if (!hello.setName && hello.msg !== 'isdbgrid')
+      throw new Error('MongoDB transactions require a replica set')
+    for (const [table, key] of Object.entries(unique)) {
+      await db.collection(table).createIndex({ [key]: 1 }, { unique: true })
+    }
+    await db.collection('payments').createIndex({ email: 1, request_key: 1 }, { unique: true })
+    for (const key of ['link_id', 'order_id']) {
+      await db
+        .collection('payments')
+        .createIndex({ [key]: 1 }, { unique: true, partialFilterExpression: { [key]: { $type: 'string' } } })
+    }
+    await db.collection('payments').createIndex({ method: 1, status: 1, created: 1 })
+    for (const table of ['wallet_entries', 'orders'])
+      await db.collection(table).createIndex({ email: 1, created: -1 })
+    for (const table of ['sessions', 'admin_sessions']) await db.collection(table).createIndex({ expires: 1 })
+  } catch (err) {
+    await client.close()
+    throw err
+  }
+
+  function store(session) {
+    const options = { session, projection: { _id: 0 } }
+    return {
+      name: 'MongoDB',
+      one(table, filter = {}) {
+        return db.collection(table).findOne(filter, options)
+      },
+      rows(table, filter = {}) {
+        return db.collection(table).find(filter, options).toArray()
+      },
+      async insert(table, data) {
+        await db.collection(table).insertOne({ ...data }, { session })
+      },
+      async update(table, filter, patch) {
+        return (await db.collection(table).updateOne(filter, { $set: patch }, { session })).matchedCount
+      },
+      async remove(table, filter) {
+        return (await db.collection(table).deleteMany(filter, { session })).deletedCount
+      },
+      async cleanSessions(table) {
+        await db.collection(table).deleteMany({ expires: { $lte: Date.now() } }, { session })
+      },
+      async balance(email) {
+        const entry = await db
+          .collection('wallet_entries')
+          .aggregate([{ $match: { email } }, { $group: { _id: null, total: { $sum: '$delta' } } }], {
+            session,
+          })
+          .next()
+        return entry?.total || 0
+      },
+      async lockWallet(email) {
+        // Force concurrent debits for the same account to conflict, even on different products.
+        const updated = await db
+          .collection('users')
+          .updateOne({ email }, { $inc: { walletVersion: 1 } }, { session })
+        if (!updated.matchedCount) throw new Error('Wallet owner missing')
+      },
+      stale(status, before) {
+        return db
+          .collection('payments')
+          .find({ method: 'payos', status, created: { $lt: before } }, options)
+          .sort({ created: 1 })
+          .limit(50)
+          .toArray()
+      },
+      transaction(work) {
+        return client.withSession((s) =>
+          s.withTransaction(() => work(store(s)), {
+            readConcern: { level: 'snapshot' },
+            writeConcern: { w: 'majority' },
+            readPreference: 'primary',
+          }),
+        )
+      },
+      ping() {
+        return db.command({ ping: 1 })
+      },
+      close() {
+        return client.close()
+      },
+    }
+  }
+  return store()
+}
+module.exports = mongo

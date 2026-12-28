@@ -2,35 +2,33 @@ const express = require('express')
 const catalog = require('./catalog')
 const settings = require('./settings')
 const crypto = require('node:crypto')
-const { openDatabase, balance, ShopError } = require('./database')
+const { connect, ShopError } = require('./database')
 const { installAuth, customer, limit } = require('./auth')
 const { payments, payosConfig } = require('./payments')
 
-function createApp(db, gateway = payosConfig(process.env), env = process.env) {
-  const config = settings(db, gateway, env)
-  const products = catalog(db)
-  // The free Render instance loses its SQLite file at redeploy. Keep a unique,
-  // deployment-specific demo login in Render's environment, never in Git.
-  if (config.demo && env.PROMART_ADMIN_PASSWORD) {
+async function createApp(db, gateway, env = process.env) {
+  if (gateway === undefined) gateway = payosConfig(env)
+  const config = await settings(db, gateway, env)
+  const products = await catalog(db, env.NODE_ENV === 'production' && !config.demo ? 0 : 10)
+  if (env.PROMART_ADMIN_PASSWORD) {
     const password = env.PROMART_ADMIN_PASSWORD
-    if (password.length < 16 || password.length > 128) throw new Error('Invalid demo admin password length')
+    if (password.length < 16 || password.length > 128) throw new Error('Invalid admin password length')
     const email = 'admin@promart.test'
-    const existing = db.prepare('SELECT salt,hash FROM admins WHERE email=?').get(email)
+    const existing = await db.one('admins', { email })
     const salt = existing?.salt || crypto.randomBytes(16).toString('hex')
     const hash = crypto.scryptSync(password, salt, 64).toString('hex')
     if (hash !== existing?.hash) {
-      db.prepare('DELETE FROM admin_sessions WHERE email=?').run(email)
-      db.prepare('INSERT INTO admins VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET hash=excluded.hash').run(
-        email,
-        salt,
-        hash,
-      )
+      await db.transaction(async (tx) => {
+        await tx.remove('admin_sessions', { email })
+        if (existing) await tx.update('admins', { email }, { hash })
+        else await tx.insert('admins', { email, salt, hash })
+      })
     }
   }
   const app = express()
   app.disable('x-powered-by')
-  if (process.env.TRUST_PROXY_HOPS) {
-    const hops = Number(process.env.TRUST_PROXY_HOPS)
+  if (env.TRUST_PROXY_HOPS) {
+    const hops = Number(env.TRUST_PROXY_HOPS)
     if (!Number.isSafeInteger(hops) || hops < 1) throw new Error('Invalid TRUST_PROXY_HOPS')
     app.set('trust proxy', hops)
   }
@@ -43,7 +41,10 @@ function createApp(db, gateway = payosConfig(process.env), env = process.env) {
     })
     next()
   })
-  app.get('/healthz', (req, res) => res.json({ ok: true }))
+  app.get('/healthz', async (req, res) => {
+    await db.ping()
+    res.json({ ok: true })
+  })
   app.get('/admin', (req, res) => res.sendFile(__dirname + '/public/admin.html'))
   app.use(express.static(__dirname + '/public'))
   app.use('/icons', express.static(__dirname + '/node_modules/simple-icons/icons'))
@@ -59,102 +60,108 @@ function createApp(db, gateway = payosConfig(process.env), env = process.env) {
     }
     next()
   })
-  installAuth(app, db, process.env.NODE_ENV === 'production' || !!gateway)
+  installAuth(app, db, env.NODE_ENV === 'production' || !!gateway)
+  app.use('/api', async (req, res, next) => {
+    if (
+      ['/shop', '/admin/dashboard', '/payments', '/payos/webhook'].includes(req.path) ||
+      (req.method === 'POST' && (req.path.startsWith('/admin/pay') || req.path.startsWith('/payments/')))
+    )
+      await config.refresh()
+    next()
+  })
   const pay = payments(db, config, products)
   pay.install(app)
 
-  const orderList = db.prepare(`
-    SELECT o.*, p.code,p.method,p.status FROM orders o LEFT JOIN payments p ON o.id=p.order_id
-    WHERE (? IS NULL OR o.email=?) ORDER BY o.created DESC
-  `)
-  function orders(email = null) {
-    return orderList.all(email, email).map((o) => ({ ...o, items: JSON.parse(o.items) }))
+  app.locals.sweep = pay.sweep
+  const newest = (a, b) => b.created - a.created
+  async function transactions(filter = {}) {
+    return (await db.rows('payments', filter))
+      .sort(newest)
+      .map(({ code, email, amount, order_id, method, status, created, paid_at }) => ({
+        code,
+        email,
+        amount,
+        orderId: order_id,
+        method,
+        status,
+        created,
+        paidAt: paid_at,
+      }))
   }
-
-  app.get('/api/shop', (req, res) => {
-    res.json({
-      products: products.list(),
-      demo: config.demo,
-      email: req.email,
-      balance: req.email ? balance(db, req.email) : 0,
-      payos: config.enabled(),
+  async function orders(filter, txs) {
+    const byOrder = new Map(txs.map((p) => [p.orderId, p]))
+    return (await db.rows('orders', filter)).sort(newest).map((o) => {
+      const { code, method, status } = byOrder.get(o.id) || {}
+      return { ...o, items: JSON.parse(o.items), code, method, status }
     })
+  }
+  app.get('/api/shop', async (req, res) => {
+    const [items, balance] = await Promise.all([products.list(), req.email ? db.balance(req.email) : 0])
+    res.json({ products: items, demo: config.demo, email: req.email, balance, payos: config.enabled() })
   })
-  app.get('/api/wallet', customer, (req, res) => {
-    const history = db
-      .prepare(
-        `
-      SELECT code,amount,order_id AS orderId,method,status,created,paid_at AS paidAt
-      FROM payments WHERE email=? AND (order_id IS NULL OR method='wallet')
-      ORDER BY created DESC
-    `,
-      )
-      .all(req.email)
-    res.json({ balance: balance(db, req.email), history })
+  app.get('/api/wallet', customer, async (req, res) => {
+    const history = (await transactions({ email: req.email })).filter(
+      (p) => !p.orderId || p.method === 'wallet',
+    )
+    res.json({ balance: await db.balance(req.email), history })
   })
-  app.get('/api/orders', customer, (req, res) => res.json(orders(req.email)))
-  // Only old, unpaid test orders can be cancelled locally. New bank links use payOS.
-  app.post('/api/orders/:id/cancel', customer, (req, res) => {
-    const result = db
-      .prepare(
-        `UPDATE orders SET state='Đã hủy' WHERE id=? AND email=?
-      AND state='Chờ xác nhận' AND NOT EXISTS(SELECT 1 FROM payments WHERE order_id=orders.id)`,
-      )
-      .run(req.params.id, req.email)
-    if (!result.changes) throw new ShopError(409, 'Không thể hủy đơn này.')
+  app.get('/api/orders', customer, async (req, res) => {
+    const filter = { email: req.email }
+    res.json(await orders(filter, await transactions(filter)))
+  })
+  app.post('/api/orders/:id/cancel', customer, async (req, res) => {
+    const id = req.params.id
+    const changed = await db.transaction(async (tx) => {
+      if (await tx.one('payments', { order_id: id })) return false
+      return tx.update('orders', { id, email: req.email, state: 'Chờ xác nhận' }, { state: 'Đã hủy' })
+    })
+    if (!changed) throw new ShopError(409, 'Không thể hủy đơn này.')
     res.json({})
   })
-
   app.use('/api/admin', (req, res, next) => {
     if (!req.admin) throw new ShopError(401, 'Vui lòng đăng nhập quản trị.')
     next()
   })
   products.install(app)
   config.install(app)
-  app.get('/api/admin/dashboard', (req, res) => {
-    const transactions = db
-      .prepare(
-        `
-      SELECT code,email,amount,order_id AS orderId,method,status,created,paid_at AS paidAt
-      FROM payments ORDER BY created DESC
-    `,
-      )
-      .all()
-    const customers = db
-      .prepare(
-        `
-      SELECT u.email,COALESCE(SUM(w.delta),0) AS balance FROM users u
-      LEFT JOIN wallet_entries w ON u.email=w.email GROUP BY u.email ORDER BY u.email
-    `,
-      )
-      .all()
+  app.get('/api/admin/dashboard', async (req, res) => {
+    const [txs, users, entries, items] = await Promise.all([
+      transactions(),
+      db.rows('users'),
+      db.rows('wallet_entries'),
+      products.list(true),
+    ])
+    const balances = new Map()
+    for (const entry of entries) balances.set(entry.email, (balances.get(entry.email) || 0) + entry.delta)
+    const customers = users
+      .map(({ email }) => ({ email, balance: balances.get(email) || 0 }))
+      .sort((a, b) => a.email.localeCompare(b.email))
     res.json({
       email: req.admin,
       payos: config.enabled(),
       settings: config.info(),
-      products: products.list(true),
+      products: items,
       logos: products.logos,
       categories: products.categories,
-      orders: orders(),
-      transactions,
+      orders: await orders({}, txs),
+      transactions: txs,
       customers,
     })
   })
-  app.post('/api/admin/orders/:id/complete', (req, res) => {
-    const result = db
-      .prepare(
-        `UPDATE orders SET state='Hoàn tất' WHERE id=? AND state='Đã thanh toán'
-      AND EXISTS(SELECT 1 FROM payments WHERE order_id=orders.id AND status='paid')`,
-      )
-      .run(req.params.id)
-    if (!result.changes) throw new ShopError(409, 'Chỉ có thể hoàn tất đơn đã thanh toán và chưa giao.')
+  app.post('/api/admin/orders/:id/complete', async (req, res) => {
+    const id = req.params.id
+    const ok = await db.transaction(async (tx) => {
+      if (!(await tx.one('payments', { order_id: id, status: 'paid' }))) return false
+      return tx.update('orders', { id, state: 'Đã thanh toán' }, { state: 'Hoàn tất' })
+    })
+    if (!ok) throw new ShopError(409, 'Chỉ có thể hoàn tất đơn đã thanh toán và chưa giao.')
     res.json({})
   })
   app.post('/api/admin/payments/:code/check', limit(30), async (req, res) => {
-    const p = pay.find(req.params.code)
+    const p = await pay.find(req.params.code)
     if (!p) throw new ShopError(404, 'Không tìm thấy giao dịch.')
     await pay.reconcile(p)
-    res.json({ status: pay.find(p.code).status })
+    res.json({ status: (await pay.find(p.code)).status })
   })
   app.use('/api', (req, res) => res.status(404).json({ error: 'Không tìm thấy yêu cầu.' }))
   app.use((err, req, res, next) => {
@@ -167,8 +174,33 @@ function createApp(db, gateway = payosConfig(process.env), env = process.env) {
   return app
 }
 
-if (require.main === module) {
-  const port = Number(process.env.PORT || 3000)
-  createApp(openDatabase()).listen(port, '0.0.0.0', () => console.log('ProMart • port ' + port))
+async function start() {
+  const db = await connect()
+  try {
+    const app = await createApp(db)
+    const sweep = () =>
+      app.locals.sweep().catch(() => console.warn('Không thể kiểm tra giao dịch quá hạn. Sẽ thử lại.'))
+    const port = Number(process.env.PORT || 3000)
+    const server = app.listen(port, '0.0.0.0', () => console.log('ProMart • ' + db.name + ' • port ' + port))
+    const timer = setInterval(sweep, 60000)
+    timer.unref()
+    sweep()
+    process.once('SIGTERM', () => {
+      clearInterval(timer)
+      server.close(() => db.close())
+    })
+  } catch (err) {
+    await db.close()
+    throw err
+  }
 }
+if (require.main === module)
+  start().catch((err) => {
+    // Driver errors may contain hostnames or credentials.
+    console.error(
+      'Không thể khởi động ProMart. Kiểm tra MONGODB_URI, quyền truy cập Atlas và khóa cấu hình.',
+      err.name,
+    )
+    process.exitCode = 1
+  })
 module.exports = createApp

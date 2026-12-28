@@ -1,5 +1,5 @@
 const defaults = require('./products')
-const { atomic, ShopError } = require('./database')
+const { ShopError } = require('./database')
 
 const categories = ['AI', 'Giải trí', 'Thiết kế', 'Công việc']
 const logos = {
@@ -47,53 +47,99 @@ function fields(body) {
     (old != null && (!Number.isInteger(old) || old < price || old > 100000000))
   )
     throw new ShopError(400, 'Giá bán từ 2.000đ đến 100.000.000đ. Giá gốc không được thấp hơn giá bán.')
-  return [name, logo, price, old ?? price, months, category, desc, +active]
+  if (
+    !Number.isSafeInteger(body.stock) ||
+    body.stock < 0 ||
+    body.stock > 1000000 ||
+    typeof body.locked !== 'boolean'
+  )
+    throw new ShopError(400, 'Nhập số lượng nguyên từ 0 đến 1.000.000 và chọn trạng thái khóa.')
+  return {
+    name,
+    logo,
+    price,
+    old: old ?? price,
+    months,
+    category,
+    description: desc,
+    active: +active,
+    stock: body.stock,
+    locked: +body.locked,
+  }
 }
 
-function catalog(db) {
-  db.exec(`CREATE TABLE IF NOT EXISTS products(
-    id INTEGER PRIMARY KEY, name TEXT NOT NULL, logo TEXT NOT NULL,
-    price INTEGER NOT NULL, old INTEGER NOT NULL, months INTEGER NOT NULL,
-    category TEXT NOT NULL, description TEXT NOT NULL, active INTEGER NOT NULL,
-    version INTEGER NOT NULL DEFAULT 1
-  ) STRICT`)
-  const insert = db.prepare(`INSERT INTO products(id,name,logo,price,old,months,category,description,active)
-    VALUES(?,?,?,?,?,?,?,?,?)`)
-  atomic(db, () => {
-    if (!db.prepare('SELECT 1 FROM products LIMIT 1').get()) {
-      for (const p of defaults) insert.run(p.id, ...fields({ ...p, active: true }))
-    }
+async function catalog(db, initialStock) {
+  await db.transaction(async (tx) => {
+    if (await tx.one('products')) return
+    for (const p of defaults)
+      await tx.insert('products', {
+        id: p.id,
+        version: 1,
+        reserved: 0,
+        ...fields({ ...p, active: true, stock: initialStock, locked: false }),
+      })
   })
-  const columns = 'id,name,logo,price,old,months,category,description AS "desc"'
-  function list(admin = false) {
-    return db
-      .prepare(
-        'SELECT ' +
-          columns +
-          (admin ? ',active,version FROM products' : ' FROM products WHERE active=1') +
-          ' ORDER BY id',
-      )
-      .all()
+  async function list(admin = false, tx = db) {
+    const items = await tx.rows('products', admin ? {} : { active: 1 })
+    return items
+      .sort((a, b) => a.id - b.id)
+      .map(({ description, active, locked, version, reserved, ...p }) => ({
+        ...p,
+        desc: description,
+        locked: !!locked,
+        ...(admin ? { active: !!active, version, reserved } : {}),
+      }))
+  }
+  // Available stock excludes units held by pending bank orders. Admin edits only the available count.
+  async function adjust(tx, items, action) {
+    for (const { id, q } of items) {
+      const product = await tx.one('products', { id })
+      if (!product) throw new ShopError(409, 'Sản phẩm không còn tồn tại.')
+      let { stock, reserved, version } = product
+      if (action === 'hold') {
+        if (!product.active || product.locked) throw new ShopError(409, product.name + ' đang tạm ngừng bán.')
+        if (stock < q) throw new ShopError(409, product.name + ' chỉ còn ' + stock + ' sản phẩm.')
+        stock -= q
+        reserved += q
+      } else {
+        if (reserved < q) throw new Error('Invalid stock reservation')
+        reserved -= q
+        if (action === 'release') stock += q
+      }
+      const changed = await tx.update('products', { id, version }, { stock, reserved, version: version + 1 })
+      if (!changed) throw new ShopError(409, 'Tồn kho đã thay đổi. Vui lòng thử lại.')
+    }
   }
   function install(app) {
-    app.post('/api/admin/products', (req, res) => {
-      const row = insert.run(null, ...fields(req.body))
-      res.status(201).json({ id: row.lastInsertRowid })
+    app.post('/api/admin/products', async (req, res) => {
+      const values = fields(req.body)
+      try {
+        const id = await db.transaction(async (tx) => {
+          const next = (await tx.rows('products')).reduce((n, p) => Math.max(n, p.id + 1), 0)
+          await tx.insert('products', { id: next, version: 1, reserved: 0, ...values })
+          return next
+        })
+        res.status(201).json({ id })
+      } catch (err) {
+        if (err.code === 11000) throw new ShopError(409, 'Danh mục vừa thay đổi. Hãy thử lưu lại.')
+        throw err
+      }
     })
-    app.post('/api/admin/products/:id', (req, res) => {
+    app.post('/api/admin/products/:id', async (req, res) => {
+      const id = Number(req.params.id)
       const version = req.body.version
-      if (!Number.isSafeInteger(version)) throw new ShopError(400, 'Thiếu phiên bản sản phẩm.')
-      const result = db
-        .prepare(
-          `UPDATE products SET name=?,logo=?,price=?,old=?,months=?,category=?,description=?,
-        active=?, version=version+1 WHERE id=? AND version=?`,
-        )
-        .run(...fields(req.body), req.params.id, version)
-      if (!result.changes) throw new ShopError(409, 'Sản phẩm đã thay đổi. Hãy tải lại trước khi sửa.')
-      res.json({ id: +req.params.id })
+      if (!Number.isSafeInteger(id) || !Number.isSafeInteger(version))
+        throw new ShopError(400, 'Thiếu phiên bản sản phẩm.')
+      const changes = await db.update(
+        'products',
+        { id, version },
+        { ...fields(req.body), version: version + 1 },
+      )
+      if (!changes) throw new ShopError(409, 'Sản phẩm hoặc tồn kho đã thay đổi. Hãy tải lại trước khi sửa.')
+      res.json({ id })
     })
   }
-  return { list, install, logos, categories }
+  return { list, adjust, install, logos, categories }
 }
 
 module.exports = catalog

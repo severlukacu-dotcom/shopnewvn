@@ -7,34 +7,35 @@ const confirmWebhook = require('./payos-confirm')
 const derive = promisify(crypto.scrypt)
 const keyNames = ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY']
 
-// Configuration is write-only over HTTP. Store the encryption key outside SQLite.
-function settings(db, initial, env) {
+// Configuration is write-only over HTTP. Store the encryption key outside the database.
+async function settings(db, initial, env) {
   const demo = env.PROMART_DEMO === 'true'
   const key =
     env.PROMART_CONFIG_KEY?.length >= 32
       ? crypto.createHash('sha256').update(env.PROMART_CONFIG_KEY).digest()
       : null
-  db.exec(`CREATE TABLE IF NOT EXISTS payos_settings(
-    id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL, updated INTEGER NOT NULL
-  ) STRICT`)
   let config = { APP_URL: env.APP_URL || env.RENDER_EXTERNAL_URL || '', enabled: !!initial }
   for (const k of keyNames) config[k] = env[k] || ''
   let gateway = initial
-  const saved = db.prepare('SELECT * FROM payos_settings WHERE id=1').get()
-  let updated = saved?.updated
-  if (saved) {
+  let updated
+  async function refresh() {
+    const saved = await db.one('payos_settings', { id: 1 })
+    if (!saved || saved.updated === updated) return
     if (!key) throw new Error('PROMART_CONFIG_KEY is required to open saved payment settings')
     const bytes = Buffer.from(saved.payload)
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12))
     decipher.setAuthTag(bytes.subarray(12, 28))
     config = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString())
     gateway = payosConfig(config)
+    updated = saved.updated
   }
+  await refresh()
   const current = () => (demo ? null : gateway)
   const enabled = () => !!(current() && config.enabled)
   function info() {
     return {
       demo,
+      storage: db.name,
       writable: !!key,
       origin: config.APP_URL,
       enabled: enabled(),
@@ -45,7 +46,7 @@ function settings(db, initial, env) {
   }
   async function reauthenticate(req, res, next) {
     const { password } = req.body
-    const admin = db.prepare('SELECT salt,hash FROM admins WHERE email=?').get(req.admin)
+    const admin = await db.one('admins', { email: req.admin })
     if (
       !admin ||
       typeof password !== 'string' ||
@@ -58,7 +59,7 @@ function settings(db, initial, env) {
   }
   function install(app) {
     const attempts = limit(8, 300000)
-    app.post('/api/admin/payos', attempts, reauthenticate, (req, res) => {
+    app.post('/api/admin/payos', attempts, reauthenticate, async (req, res) => {
       if (!key) throw new ShopError(503, 'Máy chủ chưa đặt PROMART_CONFIG_KEY.')
       const { origin, enabled: turnOn } = req.body
       if (typeof turnOn !== 'boolean' || (demo && turnOn))
@@ -80,26 +81,30 @@ function settings(db, initial, env) {
           throw new ShopError(400, 'Cần nhập đủ ba khóa payOS hợp lệ, không có khoảng trắng.')
         candidate[k] = value
       }
-      if (
-        !demo &&
-        keyNames.some((k) => candidate[k] !== config[k]) &&
-        db
-          .prepare(
-            "SELECT 1 FROM payments WHERE method='payos' AND status IN ('creating','pending','review') LIMIT 1",
-          )
-          .get()
-      )
-        throw new ShopError(409, 'Hãy xử lý các giao dịch payOS đang chờ trước khi đổi khóa.')
+      const changed = keyNames.some((k) => candidate[k] !== config[k]) || candidate.APP_URL !== config.APP_URL
+      const before = updated
       const nextGateway = payosConfig(candidate)
       if (!nextGateway) throw new ShopError(400, 'Cấu hình chưa hợp lệ.')
       const iv = crypto.randomBytes(12)
       const cipher = crypto.createCipheriv('aes-256-gcm', key, iv)
       const encrypted = Buffer.concat([cipher.update(JSON.stringify(candidate)), cipher.final()])
-      const now = Date.now()
-      db.prepare('INSERT OR REPLACE INTO payos_settings VALUES(1,?,?)').run(
-        Buffer.concat([iv, cipher.getAuthTag(), encrypted]),
-        now,
-      )
+      const now = Math.max(Date.now(), (updated || 0) + 1)
+      const payload = Buffer.concat([iv, cipher.getAuthTag(), encrypted])
+      await db.transaction(async (tx) => {
+        const prior = await tx.one('payos_settings', { id: 1 })
+        if (prior?.updated !== before) throw new ShopError(409, 'Cấu hình đã thay đổi. Hãy tải lại.')
+        if (!demo && changed) {
+          for (const status of ['creating', 'pending', 'review']) {
+            if (await tx.one('payments', { method: 'payos', status }))
+              throw new ShopError(
+                409,
+                'Hãy xử lý các giao dịch payOS đang chờ trước khi đổi khóa hoặc địa chỉ.',
+              )
+          }
+        }
+        if (prior) await tx.update('payos_settings', { id: 1 }, { payload, updated: now })
+        else await tx.insert('payos_settings', { id: 1, payload, updated: now })
+      })
       config = candidate
       gateway = nextGateway
       updated = now
@@ -115,6 +120,6 @@ function settings(db, initial, env) {
       res.json({ success: true })
     })
   }
-  return { current, enabled, info, install, demo }
+  return { current, enabled, info, install, demo, refresh }
 }
 module.exports = settings

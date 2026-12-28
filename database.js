@@ -34,25 +34,33 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     CREATE INDEX IF NOT EXISTS user_orders ON orders(email,created);
     CREATE INDEX IF NOT EXISTS user_payments ON payments(email,created);
   `)
-  return db
-}
-
-// All operations inside this section are synchronous, including the balance check.
-function atomic(db, work) {
-  db.exec('BEGIN IMMEDIATE')
-  try {
-    const result = work()
-    db.exec('COMMIT')
-    return result
-  } catch (err) {
-    db.exec('ROLLBACK')
-    throw err
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS products(
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL, logo TEXT NOT NULL,
+      price INTEGER NOT NULL, old INTEGER NOT NULL, months INTEGER NOT NULL,
+      category TEXT NOT NULL, description TEXT NOT NULL, active INTEGER NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS payos_settings(
+      id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL, updated INTEGER NOT NULL
+    ) STRICT;
+  `)
+  for (const [table, column] of [
+    ['products', 'stock'],
+    ['products', 'locked'],
+    ['products', 'reserved'],
+    ['payments', 'held'],
+  ]) {
+    if (
+      !db
+        .prepare('PRAGMA table_info(' + table + ')')
+        .all()
+        .some((c) => c.name === column)
+    ) {
+      db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' INTEGER NOT NULL DEFAULT 0')
+    }
   }
-}
-
-function balance(db, email) {
-  return db.prepare('SELECT COALESCE(SUM(delta),0) AS total FROM wallet_entries WHERE email=?').get(email)
-    .total
+  return db
 }
 
 class ShopError extends Error {
@@ -62,4 +70,91 @@ class ShopError extends Error {
   }
 }
 
-module.exports = { openDatabase, atomic, balance, ShopError }
+// Only internal, fixed column names are used as identifiers. Request values are bound separately.
+function sqliteStore(db) {
+  const where = (filter) =>
+    Object.keys(filter).length
+      ? ' WHERE ' +
+        Object.keys(filter)
+          .map((k) => k + '=?')
+          .join(' AND ')
+      : ''
+  let previous = Promise.resolve()
+  const store = {
+    name: 'SQLite',
+    one(table, filter = {}) {
+      return db.prepare('SELECT * FROM ' + table + where(filter) + ' LIMIT 1').get(...Object.values(filter))
+    },
+    rows(table, filter = {}) {
+      return db.prepare('SELECT * FROM ' + table + where(filter)).all(...Object.values(filter))
+    },
+    insert(table, data) {
+      const keys = Object.keys(data)
+      db.prepare(
+        'INSERT INTO ' + table + '(' + keys.join(',') + ') VALUES(' + keys.map(() => '?').join(',') + ')',
+      ).run(...Object.values(data))
+    },
+    update(table, filter, patch) {
+      return db
+        .prepare(
+          'UPDATE ' +
+            table +
+            ' SET ' +
+            Object.keys(patch)
+              .map((k) => k + '=?')
+              .join(',') +
+            where(filter),
+        )
+        .run(...Object.values(patch), ...Object.values(filter)).changes
+    },
+    remove(table, filter) {
+      return db.prepare('DELETE FROM ' + table + where(filter)).run(...Object.values(filter)).changes
+    },
+    cleanSessions(table) {
+      db.prepare('DELETE FROM ' + table + ' WHERE expires<=?').run(Date.now())
+    },
+    balance(email) {
+      return db.prepare('SELECT COALESCE(SUM(delta),0) AS total FROM wallet_entries WHERE email=?').get(email)
+        .total
+    },
+    // BEGIN IMMEDIATE already serializes wallet changes in SQLite.
+    lockWallet() {},
+    async transaction(work) {
+      const result = previous.then(async () => {
+        db.exec('BEGIN IMMEDIATE')
+        try {
+          const value = await work(store)
+          db.exec('COMMIT')
+          return value
+        } catch (err) {
+          db.exec('ROLLBACK')
+          throw err
+        }
+      })
+      previous = result.catch(() => {})
+      return result
+    },
+    stale(status, before) {
+      return db
+        .prepare(
+          "SELECT * FROM payments WHERE method='payos' AND status=? AND created<? ORDER BY created LIMIT 50",
+        )
+        .all(status, before)
+    },
+    ping() {
+      db.prepare('SELECT 1').get()
+    },
+    close() {
+      db.close()
+    },
+  }
+  return store
+}
+
+async function connect(env = process.env) {
+  if (env.MONGODB_URI?.trim()) return require('./mongo')(env.MONGODB_URI.trim(), env.MONGODB_DB || 'promart')
+  if ((env.RENDER || env.RENDER_EXTERNAL_URL) && env.PROMART_DEMO !== 'true')
+    throw new Error('MONGODB_URI is required on Render.')
+  return sqliteStore(openDatabase(env.DB))
+}
+module.exports = { openDatabase, sqliteStore, ShopError, connect }

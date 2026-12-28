@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { once } = require('node:events')
 const bank = require('../fixtures/bank')
-const { openDatabase } = require('../database')
+const { openDatabase, sqliteStore, connect } = require('../database')
 const invite = require('../admin-setup')
 const createApp = require('../server')
 const { payosConfig } = require('../payments')
@@ -19,12 +19,26 @@ const order = (method = 'wallet') => ({
 })
 
 async function shop(t, gateway = bank(), env = {}) {
-  const db = openDatabase(':memory:')
-  const server = createApp(db, gateway, env).listen(0, '127.0.0.1')
+  const sql = process.env.TEST_MONGO_URI ? null : openDatabase(':memory:')
+  const name = 'promart_test_' + randomUUID().replaceAll('-', '')
+  const db = sql
+    ? sqliteStore(sql)
+    : await connect({ MONGODB_URI: process.env.TEST_MONGO_URI, MONGODB_DB: name })
+  const app = await createApp(db, gateway, env)
+  const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  t.after(() => {
+  t.after(async () => {
     server.close()
-    db.close()
+    await db.close()
+    if (!sql) {
+      const { MongoClient } = require('mongodb')
+      const client = await MongoClient.connect(process.env.TEST_MONGO_URI)
+      try {
+        await client.db(name).dropDatabase()
+      } finally {
+        await client.close()
+      }
+    }
   })
   const url = 'http://127.0.0.1:' + server.address().port + '/api/'
   function browser() {
@@ -44,7 +58,7 @@ async function shop(t, gateway = bank(), env = {}) {
   }
   const user = browser()
   await user('auth', { ...customer, register: true })
-  return { db, gateway, user, browser }
+  return { db, sql, name, gateway, user, browser, sweep: app.locals.sweep }
 }
 
 test('payOS is disabled without full HTTPS configuration, and the wallet cannot be funded by the client', async (t) => {
@@ -137,7 +151,7 @@ test('bank purchase reconciles via signed get, never credits wallet, only admin 
   const admin = browser()
   await user('admin/dashboard', null, 401)
   await admin('admin/auth', { ...customer, register: true }, 403)
-  const signup = { ...customer, register: true, invite: invite(db) }
+  const signup = { ...customer, register: true, invite: await invite(db) }
   await admin('admin/auth', signup)
   await admin('admin/auth', { ...signup, email: 'second@example.org' }, 403)
   await admin('admin/logout', {})
@@ -218,15 +232,24 @@ test('an aborted ledger insert rolls back both the order and the charge', async 
   const { user, gateway, db } = await shop(t)
   const p = await user('payments', topup())
   await user('payos/webhook', await gateway.event(p.code))
-  db.exec(
-    "CREATE TRIGGER interrupt BEFORE INSERT ON wallet_entries BEGIN SELECT RAISE(ABORT,'test failure'); END",
+  const original = db.transaction
+  const failure = t.mock.method(db, 'transaction', (work) =>
+    original((tx) =>
+      work({
+        ...tx,
+        insert(table, values) {
+          if (table === 'wallet_entries') throw new Error('test ledger failure')
+          return tx.insert(table, values)
+        },
+      }),
+    ),
   )
   t.mock.method(console, 'error', () => {})
   const data = order()
   await user('payments', data, 500)
   assert.equal((await user('wallet')).balance, 200000)
   assert.equal((await user('orders')).length, 0)
-  db.exec('DROP TRIGGER interrupt')
+  failure.mock.restore()
   const result = await user('payments', data)
   assert.equal(result.balance, 51000)
 })
@@ -248,13 +271,15 @@ test('webhook registration uses the configured origin and verifies the signed sa
 test('admin manages the live catalog and orders retain their original quote', async (t) => {
   const { db, user, browser } = await shop(t)
   const admin = browser()
-  await admin('admin/auth', { ...customer, register: true, invite: invite(db) })
+  await admin('admin/auth', { ...customer, register: true, invite: await invite(db) })
   const p = {
     name: 'Design Team',
     desc: 'Dùng cho dự án cá nhân',
     category: 'Thiết kế',
     logo: 'figma',
     active: true,
+    stock: 4,
+    locked: false,
     months: 12,
     price: 80000,
     old: 120000,
@@ -265,13 +290,13 @@ test('admin manages the live catalog and orders retain their original quote', as
   const { id } = await admin('admin/products', p, 201)
   const request = { ...order('payos'), cart: { [id]: 1 }, amount: p.price }
   const payment = await user('payments', request)
-  await admin('admin/products/' + id, { ...p, version: 1, price: 99000 })
+  await admin('admin/products/' + id, { ...p, version: 2, stock: 3, price: 99000 })
   await admin('admin/products/' + id, { ...p, version: 1, price: 88000 }, 409)
   assert.equal((await user('shop')).products.find((item) => item.id === id).price, 99000)
   await user('payments', { ...request, key: randomUUID() }, 409)
   assert.equal((await user('payments', request)).code, payment.code)
   assert.equal((await user('orders'))[0].items[0].price, 80000)
-  await admin('admin/products/' + id, { ...p, version: 2, active: false })
+  await admin('admin/products/' + id, { ...p, version: 3, stock: 3, active: false })
   assert.equal(
     (await user('shop')).products.some((item) => item.id === id),
     false,
@@ -292,7 +317,7 @@ test('admin payOS changes require reauthentication and only encrypted values per
   const env = { PROMART_CONFIG_KEY: randomUUID() }
   const { db, user, browser } = await shop(t, null, env)
   const admin = browser()
-  await admin('admin/auth', { ...customer, register: true, invite: invite(db) })
+  await admin('admin/auth', { ...customer, register: true, invite: await invite(db) })
   const settings = settingsBody()
   await user('admin/payos', settings, 401)
   await admin('admin/payos', { ...settings, password: 'wrong' }, 403)
@@ -304,14 +329,14 @@ test('admin payOS changes require reauthentication and only encrypted values per
   const customerView = await user('shop')
   const adminView = await admin('admin/dashboard')
   assert.equal(customerView.payos, true)
-  const encrypted = Buffer.from(db.prepare('SELECT payload FROM payos_settings').get().payload)
+  const encrypted = Buffer.from((await db.one('payos_settings', { id: 1 })).payload)
   for (const key of [settings.PAYOS_CLIENT_ID, settings.PAYOS_API_KEY, settings.PAYOS_CHECKSUM_KEY]) {
     assert.equal(encrypted.includes(key), false)
     assert.equal(JSON.stringify([saved, customerView, adminView]).includes(key), false)
   }
-  const reloaded = require('../settings')(db, null, env)
+  const reloaded = await require('../settings')(db, null, env)
   assert.equal(reloaded.current().client.apiKey === settings.PAYOS_API_KEY, true)
-  assert.throws(() => require('../settings')(db, null, { PROMART_CONFIG_KEY: randomUUID() }))
+  await assert.rejects(() => require('../settings')(db, null, { PROMART_CONFIG_KEY: randomUUID() }))
   await admin('admin/payos', { origin: settings.origin, enabled: false, password: customer.password })
   assert.equal((await user('shop')).payos, false)
   await user('payments', topup(), 503)
@@ -333,4 +358,113 @@ test('public demo never enables payOS or sends credentials to a payment service'
   assert.equal(gateway.links.size, 0)
   assert.equal((await user('shop')).demo, true)
   assert.equal((await user('shop')).payos, false)
+})
+
+async function manage(browser, db) {
+  const admin = browser()
+  await admin('admin/auth', { ...customer, register: true, invite: await invite(db) })
+  const item = async (id = 0) => (await admin('admin/dashboard')).products.find((p) => p.id === id)
+  const save = async (p, patch, status = 200) => admin('admin/products/' + p.id, { ...p, ...patch }, status)
+  return { admin, item, save }
+}
+
+test('locking keeps the product visible, zero and invalid stock block purchases, hidden products stay private', async (t) => {
+  const { user, browser, db, gateway } = await shop(t)
+  const { item, save } = await manage(browser, db)
+  const p = await item()
+  for (const stock of [-1, 1.5, '4', 1000001, null]) await save(p, { stock }, 400)
+  await save(p, { stock: 2, locked: true })
+  const visible = (await user('shop')).products[0]
+  assert.ok(visible.locked && visible.stock === 2 && visible.reserved === undefined)
+  await user('payments', order('payos'), 409)
+  await save(await item(), { locked: false, stock: 0 })
+  await user('payments', order('payos'), 409)
+  await save(await item(), { stock: 1 })
+  await user('payments', { ...order('payos'), cart: { 0: 2 }, amount: 298000 }, 409)
+  await save(await item(), { active: false })
+  await user('payments', order('payos'), 400)
+  assert.equal(gateway.links.size, 0)
+})
+
+test('two competing QR requests cannot oversell, retries and signed callbacks are idempotent', async (t) => {
+  const { user, browser, db, gateway } = await shop(t)
+  const { item, save } = await manage(browser, db)
+  await save(await item(), { stock: 1 })
+  const before = await item()
+  const requests = [order('payos'), order('payos')]
+  const results = await Promise.all(requests.map((r) => user('payments', r, [200, 409])))
+  const won = results.findIndex((r) => r.status === 'pending')
+  assert.equal(results.filter((p) => p.error).length, 1)
+  const p = results[won]
+  assert.equal((await user('payments', requests[won])).code, p.code)
+  await save(before, { stock: 2 }, 409)
+  assert.equal((await item()).stock, 0)
+  assert.equal((await item()).reserved, 1)
+  const event = await gateway.event(p.code)
+  await Promise.all([user('payos/webhook', event), user('payos/webhook', event)])
+  assert.equal((await item()).stock, 0)
+  assert.equal((await item()).reserved, 0)
+  assert.equal((await user('orders'))[0].state, 'Đã thanh toán')
+})
+
+test('cancelled, expired and failed orders release once, late transfers require review', async (t) => {
+  const { user, db, browser, sweep, gateway } = await shop(t)
+  const { item, save } = await manage(browser, db)
+  await save(await item(), { stock: 1 })
+  const p = await user('payments', order('payos'))
+  await user('payments/' + p.code + '/cancel', {})
+  await user('payments/' + p.code + '/cancel', {})
+  assert.equal((await item()).stock, 1)
+  await user('payos/webhook', await gateway.event(p.code))
+  Object.assign(gateway.links.get(p.code), { status: 'PAID', amountPaid: p.amount, amountRemaining: 0 })
+  assert.equal((await user('payments/' + p.code + '/check', {})).status, 'review')
+  const next = await user('payments', order('payos'))
+  await db.update('payments', { code: next.code }, { created: Date.now() - 1000000 })
+  gateway.links.get(next.code).status = 'EXPIRED'
+  await sweep()
+  await sweep()
+  assert.equal((await item()).stock, 1)
+  assert.equal((await item()).reserved, 0)
+  gateway.client.paymentRequests.create = async () => {
+    throw new Error('unavailable')
+  }
+  await user('payments', order('payos'), 502)
+  assert.equal((await item()).stock, 1)
+  assert.equal((await item()).reserved, 0)
+})
+
+test('wallet order and stock movements roll back together on partial cart failure', async (t) => {
+  const { user, db, browser, gateway } = await shop(t)
+  const { item, save } = await manage(browser, db)
+  await save(await item(1), { stock: 0 })
+  const p = await user('payments', topup())
+  await user('payos/webhook', await gateway.event(p.code))
+  const before = await item()
+  await user('payments', { ...order(), amount: 188000, cart: { 0: 1, 1: 1 } }, 409)
+  assert.deepEqual(await item(), before)
+  assert.equal((await user('wallet')).balance, 200000)
+  const data = order()
+  await user('payments', data)
+  await user('payments', data)
+  assert.equal((await item()).stock, before.stock - 1)
+  assert.equal((await item()).reserved, 0)
+  assert.equal((await user('wallet')).balance, 51000)
+})
+
+test('Render production requires persistent storage and starts without invented stock', async (t) => {
+  await assert.rejects(connect({ RENDER: 'true', PROMART_DEMO: 'false' }), /MONGODB_URI/)
+  const env = {
+    NODE_ENV: 'production',
+    PROMART_ADMIN_PASSWORD: randomUUID(),
+    PROMART_CONFIG_KEY: randomUUID(),
+    RENDER_EXTERNAL_URL: 'https://shop.example.org',
+  }
+  const { browser, user } = await shop(t, null, env)
+  const admin = browser()
+  await admin('admin/auth', { email: 'admin@promart.test', password: env.PROMART_ADMIN_PASSWORD })
+  const shopData = await user('shop')
+  assert.ok(!shopData.demo && !shopData.payos && shopData.products.every((p) => p.stock === 0))
+  const saved = await admin('admin/payos', { ...settingsBody(), password: env.PROMART_ADMIN_PASSWORD })
+  assert.ok(saved.enabled && saved.hasKeys)
+  assert.equal((await user('shop')).payos, true)
 })

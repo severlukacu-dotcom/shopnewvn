@@ -35,12 +35,22 @@ let fromCart
 let submitting = false
 let currentCode
 
+function available(p) {
+  return p && !p.locked ? Math.min(20, p.stock) : 0
+}
+function stockText(p) {
+  return p.locked ? 'Tạm khóa' : p.stock ? 'Còn ' + p.stock.toLocaleString('vi-VN') : 'Hết hàng'
+}
+function stockLabel(p) {
+  return `<span class="availability ${available(p) ? 'in-stock' : 'paused'}">${stockText(p)}</span>`
+}
 async function loadShop() {
   Object.assign(shop, { email: null }, await api('shop'))
   $('#demo').hidden = !shop.demo
   for (const [key, q] of Object.entries(cart)) {
-    if (!Number.isInteger(q) || q < 1 || q > 20 || !shop.products.some((p) => String(p.id) === key))
-      delete cart[key]
+    const limit = available(shop.products.find((p) => String(p.id) === key))
+    if (!Number.isInteger(q) || q < 1 || !limit) delete cart[key]
+    else cart[key] = Math.min(q, limit)
   }
   localStorage.cart = JSON.stringify(cart)
   render()
@@ -86,11 +96,15 @@ function render() {
     <button data-do="like" data-id="${p.id}" aria-label="Yêu thích ${escapeText(p.name)}" aria-pressed="${likes.includes(p.id)}" class="heart ${likes.includes(p.id) ? 'liked' : ''}">${icon('heart')}</button>
     <div class="info">
       <button class="product-name" data-do="detail" data-id="${p.id}">${escapeText(p.name)}</button>
-      <small>${icon('clock-3')} ${p.months} tháng</small>
+      <small class="product-meta"><span>${icon('clock-3')} ${p.months} tháng</span>${stockLabel(p)}</small>
       ${price(p)}
       <div class="buy-row">
-        <button class="buy" data-do="buy" data-id="${p.id}">${icon('zap')} Mua ngay</button>
-        <button aria-label="Thêm ${escapeText(p.name)}" class="add" data-do="add" data-id="${p.id}">${icon('shopping-cart')}</button>
+        ${
+          available(p)
+            ? `<button class="buy" data-do="buy" data-id="${p.id}">${icon('zap')} Mua ngay</button>
+        <button aria-label="Thêm ${escapeText(p.name)}" class="add" data-do="add" data-id="${p.id}">${icon('shopping-cart')}</button>`
+            : `<button class="buy disabled-stock" disabled>${icon(p.locked ? 'lock-keyhole' : 'package-x')} ${p.locked ? 'Tạm ngừng bán' : 'Đã hết hàng'}</button>`
+        }
       </div>
     </div></article>`,
       )
@@ -126,8 +140,13 @@ function detail(i) {
   show(
     escapeText(p.name),
     `${cover(p)}<p>${escapeText(p.desc)}</p><div class="row">Gói ${p.months} tháng ${price(p)}</div>
-    <button class="primary" data-do="buy" data-id="${i}">${icon('zap')} Mua ngay</button>
-    <button class="outline" data-do="add" data-id="${i}">${icon('shopping-cart')} Thêm vào giỏ hàng</button>`,
+    ${stockLabel(p)}
+    ${
+      available(p)
+        ? `<button class="primary" data-do="buy" data-id="${i}">${icon('zap')} Mua ngay</button>
+    <button class="outline" data-do="add" data-id="${i}">${icon('shopping-cart')} Thêm vào giỏ hàng</button>`
+        : '<small>Sản phẩm hiện chưa thể đặt mua.</small>'
+    }`,
   )
 }
 function account() {
@@ -155,7 +174,9 @@ function login(next, register = false) {
   })
 }
 function change(i, delta) {
-  cart[i] = Math.min(20, (cart[i] || 0) + delta)
+  const limit = available(shop.products.find((p) => p.id === +i))
+  if (delta > 0 && (cart[i] || 0) >= limit) return notify('Đã đạt số lượng có thể mua.')
+  cart[i] = Math.min(limit, (cart[i] || 0) + delta)
   if (cart[i] <= 0) delete cart[i]
   localStorage.cart = JSON.stringify(cart)
   syncHeader()
@@ -168,7 +189,7 @@ function lines(items, edit) {
       (p) => `<div class="row item">
     <div class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</div>
     <div>${escapeText(p.name)}<small>${p.months} tháng · ${money(p.price)} ${edit ? '' : '× ' + items[p.id]}</small></div>
-    ${edit ? `<div class="stepper"><button data-do="minus" data-id="${p.id}" aria-label="Giảm">${items[p.id] === 1 ? icon('trash-2') : '−'}</button>${items[p.id]}<button data-do="add" data-id="${p.id}" aria-label="Tăng" ${items[p.id] >= 20 ? 'disabled' : ''}>+</button></div>` : `<b>${money(p.price * items[p.id])}</b>`}
+    ${edit ? `<div class="stepper"><button data-do="minus" data-id="${p.id}" aria-label="Giảm">${items[p.id] === 1 ? icon('trash-2') : '−'}</button>${items[p.id]}<button data-do="add" data-id="${p.id}" aria-label="Tăng" ${items[p.id] >= available(p) ? 'disabled' : ''}>+</button></div>` : `<b>${money(p.price * items[p.id])}</b>`}
     </div>`,
     )
     .join('')
@@ -187,6 +208,13 @@ function basket() {
 }
 function checkout(items, cartOrder) {
   if (!shop.email) return login(() => checkout(items, cartOrder))
+  if (
+    !Object.keys(items || {}).length ||
+    Object.entries(items).some(([id, q]) => q > available(shop.products.find((p) => p.id === +id)))
+  ) {
+    basket()
+    return notify('Tồn kho vừa thay đổi. Hãy kiểm tra lại giỏ hàng.')
+  }
   checkoutItems = { ...items }
   fromCart = cartOrder
   const amount = total(items)
@@ -354,6 +382,7 @@ function paymentView(p) {
     <button data-do="${isOrder ? 'orders' : 'wallet'}">${isOrder ? 'Xem đơn hàng' : 'Lịch sử ví'}</button>`,
   )
   currentCode = p.code
+  if (isOrder) loadShop().catch(() => {})
   if (['pending', 'creating'].includes(p.status) && !expired) {
     let checks = 0
     async function poll() {

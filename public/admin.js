@@ -10,7 +10,7 @@ function auth() {
     <div class="admin-art">
       ${icon('shield-check')}
       <h1>Quản trị<br>ProMart</h1>
-      <p>Theo dõi đơn hàng, giao dịch payOS và số dư ví khách hàng.</p>
+      <p>Quản lý sản phẩm, tồn kho, đơn hàng và thanh toán payOS.</p>
     </div>
     <div class="admin-form">
       <h2>${register ? 'Tạo tài khoản quản trị' : 'Đăng nhập quản trị'}</h2>
@@ -49,7 +49,7 @@ async function dashboard() {
   root.innerHTML = `
     <div class="row page-heading"><div><h2>Tổng quan cửa hàng</h2><small>${escapeText(data.email)}</small></div><button class="outline" id="refresh">${icon('refresh-cw')} Làm mới</button></div>
     <div class="metrics">${metrics.map(([name, n, i]) => `<div>${icon(i)}<span>${name}</span><b>${n}</b></div>`).join('')}</div>
-    <div class="gateway">${icon('landmark')}<div><b>payOS · ${data.settings.demo ? 'Bản thử miễn phí' : data.payos ? 'Đang bật' : data.settings.hasKeys ? 'Đang tắt' : 'Chưa cấu hình'}</b>
+    <div class="gateway">${icon('landmark')}<div><b>${escapeText(data.settings.storage)} · payOS · ${data.settings.demo ? 'Bản thử miễn phí' : data.payos ? 'Đang bật' : data.settings.hasKeys ? 'Đang tắt' : 'Chưa cấu hình'}</b>
     <small>${data.settings.demo ? 'Không nhận tiền thật. Các thay đổi có thể mất khi máy chủ khởi động lại.' : data.settings.webhook ? 'Webhook · ' + escapeText(data.settings.webhook) : 'Thiết lập kênh chuyển khoản và nạp ví.'}</small></div>
     <button class="outline" id="config">${icon('settings-2')} Cấu hình API</button></div>
     <div class="panel">
@@ -79,7 +79,7 @@ function table() {
   $('#find').placeholder = tab === 'products' ? 'Tìm tên hoặc danh mục' : 'Tìm theo mã hoặc email'
   const filter = $('#find').value.trim().toLowerCase()
   const fields = {
-    products: ['Sản phẩm', 'Danh mục', 'Giá bán', 'Trạng thái', 'Thao tác'],
+    products: ['Sản phẩm', 'Danh mục', 'Giá bán', 'Có sẵn', 'Trạng thái', 'Thao tác'],
     orders: ['Đơn hàng', 'Sản phẩm', 'Tổng tiền', 'Trạng thái', 'Thao tác'],
     transactions: ['Giao dịch', 'Loại', 'Số tiền', 'Trạng thái', 'Thao tác'],
     customers: ['Email', 'Số dư ví'],
@@ -96,8 +96,16 @@ function table() {
         `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>Gói ${r.months} tháng</small></div></div>`,
         escapeText(r.category),
         `<b>${money(r.price)}</b>${r.old > r.price ? `<small><del>${money(r.old)}</del></small>` : ''}`,
-        badge(r.active ? 'paid' : '', '' + (r.active ? 'Đang bán' : 'Đã ẩn')),
-        `<button class="outline" data-product="${r.id}">${icon('pencil')} Chỉnh sửa</button>`,
+        `<b class="stock-value">${r.stock.toLocaleString('vi-VN')}</b>${r.reserved ? '<small>Đang giữ ' + r.reserved + '</small>' : ''}`,
+        !r.active
+          ? badge('', 'Đã ẩn')
+          : r.locked
+            ? badge('pending', 'Đã khóa')
+            : !r.stock
+              ? badge('failed', 'Hết hàng')
+              : badge('paid', 'Đang bán'),
+        `<div class="row-actions"><button class="outline" data-product="${r.id}">${icon('pencil')} Sửa</button>
+        <button class="outline" data-lock="${r.id}" aria-label="${r.locked ? 'Mở khóa' : 'Khóa'} ${escapeText(r.name)}">${icon(r.locked ? 'lock-open' : 'lock-keyhole')} ${r.locked ? 'Mở khóa' : 'Khóa'}</button></div>`,
       ]
     const email = escapeText(r.email)
     if (tab === 'customers') return [email, money(r.balance)]
@@ -132,6 +140,22 @@ function table() {
 root.addEventListener('click', async (e) => {
   const edit = e.target.closest('[data-product]')
   if (edit) return editProduct(data.products.find((p) => p.id === Number(edit.dataset.product)))
+  const lock = e.target.closest('[data-lock]')
+  if (lock) {
+    const p = data.products.find((item) => item.id === Number(lock.dataset.lock))
+    lock.disabled = true
+    try {
+      await api('admin/products/' + p.id, { ...p, locked: !p.locked })
+      await dashboard()
+      notify((p.locked ? 'Đã mở khóa ' : 'Đã khóa ') + p.name + '.')
+    } catch (err) {
+      if (err.status === 401) auth()
+      showError(err)
+    } finally {
+      lock.disabled = false
+    }
+    return
+  }
   const b = e.target.closest('[data-check],[data-complete]')
   if (!b) return
   const id = b.dataset.complete
@@ -216,7 +240,13 @@ function editProduct(p) {
       <label>Giá bán (đ)<input type="number" required min="2000" max="100000000" name="price" placeholder="99000" value="${p?.price || ''}"></label>
       <label>Giá gốc (đ)<input type="number" min="2000" max="100000000" name="old" placeholder="Không bắt buộc" value="${p?.old > p?.price ? p.old : ''}"></label>
       <label>Thời hạn (tháng)<input type="number" required name="months" min="1" max="120" value="${p?.months || 1}"></label>
-      <label>Trạng thái<select name="active">${option('1', 'Đang bán', String(p?.active ?? 1))}${option('0', 'Đã ẩn', String(p?.active))}</select></label>
+      <label>Số lượng có sẵn<input type="number" required name="stock" inputmode="numeric" min="0" max="1000000" step="1" value="${p?.stock ?? 0}"></label>
+    </div>
+    <div class="stock-hint"><small>Đang giữ ${p?.reserved || 0} cho đơn chờ thanh toán. Nhập 0 để báo hết hàng.</small>
+      <button id="soldOut" type="button">Đặt hết hàng</button></div>
+    <div class="field-pair flags">
+      <label class="switch"><input type="checkbox" name="active" ${p?.active !== false ? 'checked' : ''}>Hiện trên cửa hàng</label>
+      <label class="switch"><input type="checkbox" name="locked" ${p?.locked ? 'checked' : ''}>Khóa mua hàng</label>
     </div>
     <label>Mô tả<textarea name="desc" required maxlength="1000" rows="3" placeholder="Quyền lợi và điều kiện sử dụng">${escapeText(p?.desc || '')}</textarea></label>
     <small>Để trống giá gốc nếu không giảm giá. Các đơn đã tạo giữ nguyên giá khi đặt.</small>`,
@@ -227,12 +257,19 @@ function editProduct(p) {
         price: +f.price,
         old: f.old ? +f.old : null,
         months: +f.months,
-        active: f.active === '1',
+        stock: +f.stock,
+        active: f.active === 'on',
+        locked: f.locked === 'on',
         version: p?.version,
       })
       return p ? 'Đã cập nhật sản phẩm.' : 'Đã thêm sản phẩm.'
     },
   )
+  $('#soldOut').onclick = () => {
+    const stock = editor.querySelector('[name=stock]')
+    stock.value = 0
+    stock.focus()
+  }
 }
 function editGateway() {
   const s = data.settings

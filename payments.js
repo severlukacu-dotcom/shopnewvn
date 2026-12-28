@@ -1,12 +1,17 @@
 const { randomInt, randomUUID } = require('node:crypto')
 const { PayOS } = require('@payos/node')
 const QRCode = require('qrcode')
-const { atomic, balance, ShopError } = require('./database')
+const { ShopError } = require('./database')
 const { customer, limit } = require('./auth')
 
 function payosConfig(env) {
   if (env.PROMART_DEMO === 'true') return null
-  const { APP_URL, PAYOS_CLIENT_ID: clientId, PAYOS_API_KEY: apiKey, PAYOS_CHECKSUM_KEY: checksumKey } = env
+  const {
+    APP_URL = env.RENDER_EXTERNAL_URL,
+    PAYOS_CLIENT_ID: clientId,
+    PAYOS_API_KEY: apiKey,
+    PAYOS_CHECKSUM_KEY: checksumKey,
+  } = env
   if (![APP_URL, clientId, apiKey, checksumKey].every((value) => value?.trim())) return null
   if (
     !URL.canParse(APP_URL) ||
@@ -54,26 +59,22 @@ function quote(data, products) {
 }
 
 function payments(db, settings, catalog) {
-  const lookup = db.prepare('SELECT * FROM payments WHERE code=?')
-  const find = (code) => lookup.get(code)
-  const owned = (email, code) => {
-    const payment = find(code)
+  const find = (code, tx = db) => tx.one('payments', { code: Number(code) })
+  async function owned(email, code) {
+    const payment = await find(code)
     if (!payment || payment.email !== email) throw new ShopError(404, 'Không tìm thấy giao dịch.')
     return payment
   }
 
-  // The status and the corresponding fulfillment/ledger entry must commit together.
-  function transition(code, status) {
-    const p = find(code)
+  // Never re-allocate released inventory on late notifications. Such transfers require review.
+  async function transition(tx, code, status) {
+    const p = await find(code, tx)
     if (!p || p.status === 'paid' || p.status === status) return
-    if (status === 'paid' && !['pending', 'review'].includes(p.status)) status = 'review'
-    if (status !== 'review' && status !== 'paid' && p.status !== 'pending' && p.status !== 'creating') return
+    if (status === 'paid' && (!['pending', 'review'].includes(p.status) || (p.order_id && !p.held)))
+      status = 'review'
+    if (status === 'review' && p.status === 'review') return
+    if (status !== 'review' && status !== 'paid' && !['pending', 'creating'].includes(p.status)) return
     const now = Date.now()
-    db.prepare('UPDATE payments SET status=?, paid_at=? WHERE code=?').run(
-      status,
-      status === 'paid' ? now : null,
-      code,
-    )
     if (p.order_id) {
       const state = {
         paid: 'Đã thanh toán',
@@ -82,28 +83,35 @@ function payments(db, settings, catalog) {
         failed: 'Không thành công',
         review: 'Cần đối soát',
       }[status]
-      db.prepare('UPDATE orders SET state=? WHERE id=?').run(state, p.order_id)
+      if (p.held && status !== 'review') {
+        const order = await tx.one('orders', { id: p.order_id })
+        await catalog.adjust(tx, JSON.parse(order.items), status === 'paid' ? 'sell' : 'release')
+      }
+      await tx.update('orders', { id: p.order_id }, { state })
     }
+    await tx.update(
+      'payments',
+      { code: p.code },
+      { status, paid_at: status === 'paid' ? now : null, held: status === 'review' ? p.held : 0 },
+    )
     if (status === 'paid' && (!p.order_id || p.method === 'wallet')) {
-      db.prepare('INSERT INTO wallet_entries VALUES(?,?,?,?)').run(
-        code,
-        p.email,
-        p.order_id ? -p.amount : p.amount,
-        now,
-      )
+      await tx.insert('wallet_entries', {
+        code: p.code,
+        email: p.email,
+        delta: p.order_id ? -p.amount : p.amount,
+        created: now,
+      })
     }
   }
 
-  function reserve(email, data) {
+  async function reserve(email, data) {
     const { key, method } = data
     if (typeof key !== 'string' || !/^[a-f0-9-]{32,64}$/.test(key))
       throw new ShopError(400, 'Thiếu mã yêu cầu.')
-    return atomic(db, () => {
-      const old = db.prepare('SELECT * FROM payments WHERE email=? AND request_key=?').get(email, key)
+    async function attempt(tx) {
+      const old = await tx.one('payments', { email, request_key: key })
       if (old) {
-        const previous =
-          old.order_id &&
-          JSON.parse(db.prepare('SELECT items FROM orders WHERE id=?').get(old.order_id).items)
+        const previous = old.order_id && JSON.parse((await tx.one('orders', { id: old.order_id })).items)
         const matches = previous
           ? data.kind === 'order' &&
             data.cart &&
@@ -115,35 +123,58 @@ function payments(db, settings, catalog) {
         }
         return { code: old.code }
       }
-      const { amount, items } = quote(data, Object.fromEntries(catalog.list().map((p) => [p.id, p])))
+      const { amount, items } = quote(
+        data,
+        Object.fromEntries((await catalog.list(false, tx)).map((p) => [p.id, p])),
+      )
       if (method === 'payos' && !settings.enabled())
         throw new ShopError(503, 'Cửa hàng chưa kết nối payOS. Vui lòng quay lại sau.')
-      if (method === 'wallet' && balance(db, email) < amount)
+      if (method === 'wallet') await tx.lockWallet(email)
+      if (method === 'wallet' && (await tx.balance(email)) < amount)
         throw new ShopError(409, 'Số dư không đủ. Vui lòng nạp thêm tiền.')
       const code = randomInt(100000000000, 1000000000000)
       const now = Date.now()
       const orderId = items ? randomUUID() : null
       if (items) {
-        db.prepare('INSERT INTO orders(id,email,items,total,state,created) VALUES(?,?,?,?,?,?)').run(
-          orderId,
+        await catalog.adjust(tx, items, 'hold')
+        await tx.insert('orders', {
+          id: orderId,
           email,
-          JSON.stringify(items),
-          amount,
-          'Chờ thanh toán',
-          now,
-        )
+          items: JSON.stringify(items),
+          total: amount,
+          state: 'Chờ thanh toán',
+          created: now,
+        })
       }
-      db.prepare(
-        `INSERT INTO payments(code,email,request_key,order_id,method,amount,status,created)
-                  VALUES(?,?,?,?,?,?,?,?)`,
-      ).run(code, email, key, orderId, method, amount, method === 'wallet' ? 'pending' : 'creating', now)
-      if (method === 'wallet') transition(code, 'paid')
+      await tx.insert('payments', {
+        code,
+        email,
+        request_key: key,
+        order_id: orderId,
+        method,
+        amount,
+        status: method === 'wallet' ? 'pending' : 'creating',
+        created: now,
+        held: items ? 1 : 0,
+        link_id: null,
+        link_data: null,
+        paid_at: null,
+      })
+      if (method === 'wallet') await transition(tx, code, 'paid')
       return { code, createLink: method === 'payos' }
-    })
+    }
+    try {
+      return await db.transaction(attempt)
+    } catch (err) {
+      // Duplicate request on a different instance can win the unique index race.
+      if (err.code === 11000 && (await db.one('payments', { email, request_key: key })))
+        return db.transaction(attempt)
+      throw err
+    }
   }
 
   async function createLinkForPayment(code) {
-    const p = find(code)
+    const p = await find(code)
     const { client, origin } = settings.current()
     const expiredAt = Math.floor(Date.now() / 1000) + 900
     try {
@@ -176,16 +207,18 @@ function payments(db, settings, catalog) {
         description: link.description,
         expires: (link.expiredAt || expiredAt) * 1000,
       }
-      db.prepare(
-        "UPDATE payments SET link_id=?,link_data=?,status='pending' WHERE code=? AND status='creating'",
-      ).run(link.paymentLinkId, JSON.stringify(details), code)
+      await db.update(
+        'payments',
+        { code, status: 'creating' },
+        { link_id: link.paymentLinkId, link_data: JSON.stringify(details), status: 'pending' },
+      )
     } catch {
-      atomic(db, () => transition(code, 'failed'))
+      await db.transaction((tx) => transition(tx, code, 'failed'))
       throw new ShopError(502, 'Chưa tạo được mã thanh toán payOS. Hãy kiểm tra lịch sử và thử lại.')
     }
   }
 
-  function present(p) {
+  async function present(p) {
     const { code, order_id, method, amount, status, created, paid_at } = p
     return {
       code,
@@ -196,7 +229,7 @@ function payments(db, settings, catalog) {
       created,
       paidAt: paid_at,
       link: status === 'pending' ? JSON.parse(p.link_data) : undefined,
-      balance: balance(db, p.email),
+      balance: await db.balance(p.email),
     }
   }
 
@@ -216,13 +249,13 @@ function payments(db, settings, catalog) {
     if (result.orderCode !== p.code || result.id !== p.link_id || result.amount !== p.amount) {
       throw new ShopError(502, 'Chi tiết giao dịch không khớp với payOS.')
     }
-    atomic(db, () => {
+    await db.transaction(async (tx) => {
       if (result.status === 'PAID' && result.amountPaid === p.amount && result.amountRemaining === 0) {
-        transition(p.code, 'paid')
+        await transition(tx, p.code, 'paid')
       } else if (result.amountPaid > 0 || ['PAID', 'UNDERPAID'].includes(result.status)) {
-        transition(p.code, 'review')
+        await transition(tx, p.code, 'review')
       } else if (['CANCELLED', 'EXPIRED', 'FAILED'].includes(result.status)) {
-        transition(p.code, result.status.toLowerCase())
+        await transition(tx, p.code, result.status.toLowerCase())
       }
     })
   }
@@ -237,8 +270,8 @@ function payments(db, settings, catalog) {
       throw new ShopError(400, 'Thông báo payOS không hợp lệ.')
     }
     if (data.code !== '00') return
-    atomic(db, () => {
-      const p = find(data.orderCode)
+    await db.transaction(async (tx) => {
+      const p = await find(data.orderCode, tx)
       // payOS also sends a signed sample to confirm a webhook URL.
       if (!p || p.method !== 'payos') return
       if (p.status === 'creating') throw new ShopError(503, 'Đang khởi tạo.')
@@ -246,38 +279,56 @@ function payments(db, settings, catalog) {
         throw new ShopError(400, 'Sai thông tin giao dịch.')
       }
       if (p.status === 'paid' || p.status === 'review') return
-      transition(p.code, data.amount === p.amount ? 'paid' : 'review')
+      await transition(tx, p.code, data.amount === p.amount ? 'paid' : 'review')
     })
   }
 
-  function install(app) {
-    // This deployment uses one application process per database. A link isn't
-    // shown to the customer until its ID and QR have both been committed.
-    atomic(db, () => {
-      for (const row of db.prepare("SELECT code FROM payments WHERE status='creating'").all()) {
-        transition(row.code, 'failed')
+  // A crashed process may leave a reservation without a link. A pending QR, however,
+  // is only released after the gateway confirms a terminal state.
+  let sweeping = false
+  async function sweep() {
+    if (sweeping) return
+    sweeping = true
+    try {
+      await settings.refresh()
+      for (const row of await db.stale('creating', Date.now() - 120000)) {
+        await db.transaction(async (tx) => {
+          if ((await find(row.code, tx))?.status === 'creating') await transition(tx, row.code, 'failed')
+        })
       }
-    })
+      if (!settings.current()) return
+      for (const row of await db.stale('pending', Date.now() - 900000)) {
+        try {
+          await reconcile(row)
+        } catch {
+          console.warn('Chưa đối soát được một giao dịch quá hạn. Sẽ thử lại.')
+        }
+      }
+    } finally {
+      sweeping = false
+    }
+  }
+  function install(app) {
     app.post('/api/payos/webhook', async (req, res) => {
       await webhook(req.body)
       res.json({ success: true })
     })
     app.post('/api/payments', customer, limit(20), async (req, res) => {
-      const { code, createLink } = reserve(req.email, req.body)
+      const { code, createLink } = await reserve(req.email, req.body)
       if (createLink) await createLinkForPayment(code)
-      res.json(present(find(code)))
+      res.json(await present(await find(code)))
     })
-    app.get('/api/payments/:code', customer, (req, res) => {
-      res.json(present(owned(req.email, req.params.code)))
+    app.get('/api/payments/:code', customer, async (req, res) => {
+      res.json(await present(await owned(req.email, req.params.code)))
     })
     app.post('/api/payments/:code/:action', customer, limit(30), async (req, res) => {
       if (!['check', 'cancel'].includes(req.params.action)) throw new ShopError(404, 'Yêu cầu không hợp lệ.')
-      const p = owned(req.email, req.params.code)
+      const p = await owned(req.email, req.params.code)
       await reconcile(p, req.params.action === 'cancel')
-      res.json(present(find(p.code)))
+      res.json(await present(await find(p.code)))
     })
   }
-  return { install, reconcile, find }
+  return { install, reconcile, find, sweep }
 }
 
 module.exports = { payments, payosConfig }

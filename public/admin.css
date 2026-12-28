@@ -391,3 +391,66 @@ td button svg {
     font-size: 15px;
   }
 }
+.row-actions,
+.stock-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.stock-value {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.stock-hint {
+  justify-content: space-between;
+  background: #f4f8f6;
+  border-radius: 10px;
+  padding: 12px;
+  line-height: 1.55;
+}
+.stock-hint small {
+  flex: 1;
+  min-width: 120px;
+}
+#soldOut {
+  color: #a3301a;
+  font-size: 12px;
+  padding: 6px;
+}
+#editor label.switch {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+#editor label.switch input {
+  margin: 0;
+  flex-shrink: 0;
+}
+@media (min-width: 761px) and (max-width: 1080px) {
+  th,
+  td {
+    padding: 12px 8px;
+  }
+  .prod-logo {
+    display: none;
+  }
+  td button.outline {
+    padding: 8px;
+  }
+  .row-actions {
+    min-width: 95px;
+  }
+}
+@media (max-width: 520px) {
+  .flags {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+  .row-actions {
+    justify-content: flex-end;
+  }
+}

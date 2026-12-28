@@ -17,7 +17,11 @@ services:
       - key: TRUST_PROXY_HOPS
         value: "1"
       - key: PROMART_DEMO
-        value: "true"
+        value: "false"
+      - key: MONGODB_URI
+        sync: false
+      - key: MONGODB_DB
+        value: promart
       - key: PROMART_CONFIG_KEY
         generateValue: true
       - key: PROMART_ADMIN_PASSWORD
