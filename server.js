@@ -1,30 +1,15 @@
 const express = require('express')
 const catalog = require('./catalog')
 const settings = require('./settings')
-const crypto = require('node:crypto')
 const { connect, ShopError } = require('./database')
-const { installAuth, customer, limit } = require('./auth')
+const { installAuth, customer, limit, syncAdmin } = require('./auth')
 const { payments, payosConfig } = require('./payments')
 
 async function createApp(db, gateway, env = process.env) {
   if (gateway === undefined) gateway = payosConfig(env)
   const config = await settings(db, gateway, env)
   const products = await catalog(db, env.NODE_ENV === 'production' && !config.demo ? 0 : 10)
-  if (env.PROMART_ADMIN_PASSWORD) {
-    const password = env.PROMART_ADMIN_PASSWORD
-    if (password.length < 16 || password.length > 128) throw new Error('Invalid admin password length')
-    const email = 'admin@promart.test'
-    const existing = await db.one('admins', { email })
-    const salt = existing?.salt || crypto.randomBytes(16).toString('hex')
-    const hash = crypto.scryptSync(password, salt, 64).toString('hex')
-    if (hash !== existing?.hash) {
-      await db.transaction(async (tx) => {
-        await tx.remove('admin_sessions', { email })
-        if (existing) await tx.update('admins', { email }, { hash })
-        else await tx.insert('admins', { email, salt, hash })
-      })
-    }
-  }
+  await syncAdmin(db, env)
   const app = express()
   app.disable('x-powered-by')
   if (env.TRUST_PROXY_HOPS) {
@@ -197,10 +182,12 @@ async function start() {
 if (require.main === module)
   start().catch((err) => {
     // Driver errors may contain hostnames or credentials.
-    console.error(
-      'Không thể khởi động ProMart. Kiểm tra MONGODB_URI, quyền truy cập Atlas và khóa cấu hình.',
-      err.name,
-    )
+    if (err instanceof ShopError) console.error(err.message)
+    else
+      console.error(
+        'Không thể khởi động ProMart. Kiểm tra MONGODB_URI, quyền truy cập Atlas và khóa cấu hình.',
+        err.name,
+      )
     process.exitCode = 1
   })
 module.exports = createApp

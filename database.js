@@ -46,6 +46,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     ) STRICT;
   `)
   for (const [table, column] of [
+    ['admins', 'managed'],
     ['products', 'stock'],
     ['products', 'locked'],
     ['products', 'reserved'],
@@ -60,6 +61,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
       db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' INTEGER NOT NULL DEFAULT 0')
     }
   }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS managed_admin ON admins(managed) WHERE managed=1')
   return db
 }
 

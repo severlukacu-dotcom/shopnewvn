@@ -468,3 +468,53 @@ test('Render production requires persistent storage and starts without invented 
   assert.ok(saved.enabled && saved.hasKeys)
   assert.equal((await user('shop')).payos, true)
 })
+
+test('Render can rename the original admin and rotate credentials without creating a second account', async (t) => {
+  const { db, browser, user } = await shop(t, null)
+  const admin = browser()
+  const original = { email: 'admin@promart.test', password: randomUUID() }
+  await admin('admin/auth', { ...original, register: true, invite: await invite(db) })
+  const env = { PROMART_ADMIN_EMAIL: original.email, PROMART_ADMIN_PASSWORD: original.password }
+  await createApp(db, null, env)
+  assert.equal((await admin('admin/dashboard')).email, original.email)
+
+  const renamed = { email: 'owner@example.org', password: original.password }
+  env.PROMART_ADMIN_EMAIL = '  Owner@Example.ORG '
+  await createApp(db, null, env)
+  await admin('admin/dashboard', null, 401)
+  await admin('admin/auth', original, 401)
+  await admin('admin/auth', renamed)
+  assert.equal((await admin('admin/dashboard')).email, renamed.email)
+  assert.equal((await db.rows('admins')).length, 1)
+  await createApp(db, null, env)
+  assert.equal((await admin('admin/dashboard')).email, renamed.email)
+
+  env.PROMART_ADMIN_PASSWORD = randomUUID()
+  await createApp(db, null, env)
+  await admin('admin/dashboard', null, 401)
+  await admin('admin/auth', renamed, 401)
+  await admin('admin/auth', { ...renamed, password: env.PROMART_ADMIN_PASSWORD })
+  assert.equal((await admin('admin/dashboard')).email, renamed.email)
+  assert.equal((await user('shop')).email, customer.email)
+})
+
+test('Render email and password validation protect separately invited admins', async (t) => {
+  const env = { PROMART_ADMIN_EMAIL: 'owner@example.net', PROMART_ADMIN_PASSWORD: randomUUID() }
+  const { db, browser } = await shop(t, null, env)
+  const owner = browser(),
+    other = browser()
+  await owner('admin/auth', { email: env.PROMART_ADMIN_EMAIL, password: env.PROMART_ADMIN_PASSWORD })
+  await other('admin/auth', { ...customer, register: true, invite: await invite(db) })
+  for (const email of [' ', 'invalid', customer.email]) {
+    await assert.rejects(createApp(db, null, { ...env, PROMART_ADMIN_EMAIL: email }), /PROMART_ADMIN_EMAIL/)
+  }
+  await assert.rejects(
+    createApp(db, null, { ...env, PROMART_ADMIN_PASSWORD: 'short' }),
+    /PROMART_ADMIN_PASSWORD/,
+  )
+  assert.equal((await owner('admin/dashboard')).email, env.PROMART_ADMIN_EMAIL)
+  await createApp(db, null, { ...env, PROMART_ADMIN_EMAIL: 'owner.updated@example.net' })
+  await owner('admin/dashboard', null, 401)
+  assert.equal((await other('admin/dashboard')).email, customer.email)
+  assert.equal((await db.rows('admins')).length, 2)
+})

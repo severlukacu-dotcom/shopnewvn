@@ -30,6 +30,9 @@ async function mongo(uri, name) {
     for (const [table, key] of Object.entries(unique)) {
       await db.collection(table).createIndex({ [key]: 1 }, { unique: true })
     }
+    await db
+      .collection('admins')
+      .createIndex({ managed: 1 }, { unique: true, partialFilterExpression: { managed: 1 } })
     await db.collection('payments').createIndex({ email: 1, request_key: 1 }, { unique: true })
     for (const key of ['link_id', 'order_id']) {
       await db

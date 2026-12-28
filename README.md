@@ -7,13 +7,19 @@ ProMart là cửa hàng Node.js 24 dùng MongoDB Atlas trên Render và hỗ tr�
 [Triển khai ProMart trên Render](https://render.com/deploy?repo=https://github.com/severlukacu-dotcom/shopnewvn)
 
 1. Đăng nhập Render. Nếu Render chưa đọc được kho riêng tư, vào [Blueprints](https://dashboard.render.com/blueprints), chọn **New Blueprint**, kết nối GitHub và cấp quyền cho riêng kho `severlukacu-dotcom/shopnewvn`. Chọn nhánh `main` và tệp `render.yaml`.
-2. Đặt tên Blueprint và điền `MONGODB_URI` bằng chuỗi kết nối của người dùng Atlas có quyền đọc, ghi và tạo chỉ mục trên cơ sở dữ liệu `promart`. Chỉ cấp quyền truy cập mạng Atlas cho IP đi ra của dịch vụ Render. Kiểm tra dịch vụ dùng gói **Free**, không có ổ đĩa hay dịch vụ tính phí, rồi chọn **Deploy Blueprint**. Không xác nhận nếu có chi phí.
+2. Đặt tên Blueprint, nhập email quản trị vào `PROMART_ADMIN_EMAIL` và điền `MONGODB_URI` bằng chuỗi kết nối của người dùng Atlas có quyền đọc, ghi và tạo chỉ mục trên cơ sở dữ liệu `promart`. Chỉ cấp quyền truy cập mạng Atlas cho IP đi ra của dịch vụ Render. Kiểm tra dịch vụ dùng gói **Free**, không có ổ đĩa hay dịch vụ tính phí, rồi chọn **Deploy Blueprint**. Không xác nhận nếu có chi phí.
 3. Khi dịch vụ web báo **Live**, mở địa chỉ `https://…onrender.com` mà Render hiển thị. Khách có thể xem cửa hàng mà không cần tài khoản ChatGPT hoặc Render.
-4. Thêm `/admin` vào địa chỉ trên. Đăng nhập bằng `admin@promart.test` và mật khẩu do Render tự sinh. Xem mật khẩu trong dịch vụ web ở **Environment** → `PROMART_ADMIN_PASSWORD`. Không chia sẻ mật khẩu hoặc ảnh chụp màn hình biến môi trường.
+4. Thêm `/admin` vào địa chỉ trên. Đăng nhập bằng email quản trị đã nhập và mật khẩu do Render tự sinh. Xem mật khẩu trong dịch vụ web ở **Environment** → `PROMART_ADMIN_PASSWORD`. Không chia sẻ mật khẩu hoặc ảnh chụp màn hình biến môi trường.
 
 Cấu hình hiện tại dùng `PROMART_DEMO=false`. Chuyển khoản và nạp ví chỉ mở khi đã cấu hình và bật payOS. Khi triển khai lại, giữ nguyên `MONGODB_URI`, `MONGODB_DB` và `PROMART_CONFIG_KEY`. Nếu Render thiếu MongoDB hoặc không kết nối được, ứng dụng dừng khởi động để tránh ghi vào ổ đĩa tạm. Tạo bản sao lưu riêng cho dữ liệu và khóa mã hóa. Không gửi chúng qua tin nhắn.
 
 Nếu đã có dịch vụ chạy bản thử, vào **Environment**, đặt `MONGODB_URI`, `MONGODB_DB=promart` và `PROMART_DEMO=false`. Giữ lại mật khẩu và khóa mã hóa. Dữ liệu của SQLite cũ không tự chuyển sang MongoDB. Sao lưu trước khi chuyển. Chọn **Manual Deploy** rồi **Deploy latest commit**. Render Free có thể ngủ khi ít truy cập, khiến yêu cầu đầu và webhook chậm. Đối soát trên payOS trước khi giao hàng.
+
+## Đổi tài khoản quản trị chính trên Render
+
+Trong dịch vụ web, mở **Environment → Edit**. Chỉnh `PROMART_ADMIN_EMAIL` hoặc `PROMART_ADMIN_PASSWORD` (16–128 ký tự), sau đó chọn **Save, rebuild, and deploy** hoặc **Save and deploy**. Giữ nguyên các biến khác. Khi bản mới báo **Live**, đăng nhập lại tại `/admin`. Nếu dịch vụ cũ chưa có biến email, thêm biến này với giá trị ban đầu `admin@promart.test`.
+
+Khi đổi email hoặc mật khẩu, ứng dụng cập nhật cùng một tài khoản và kết thúc các phiên đăng nhập của tài khoản đó. Email mới không được trùng với quản trị viên khác. Tài khoản khách hàng và quản trị viên tạo bằng mã mời được giữ nguyên. Không đưa mật khẩu vào Git hoặc tin nhắn.
 
 ## Quản lý sản phẩm
 

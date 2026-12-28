@@ -24,5 +24,7 @@ services:
         value: promart
       - key: PROMART_CONFIG_KEY
         generateValue: true
+      - key: PROMART_ADMIN_EMAIL
+        sync: false
       - key: PROMART_ADMIN_PASSWORD
         generateValue: true

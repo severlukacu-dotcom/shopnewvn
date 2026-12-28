@@ -5,6 +5,38 @@ const { ShopError } = require('./database')
 
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 
+const validEmail = (email) => email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
+const legacyAdminEmail = 'admin@promart.test'
+
+async function syncAdmin(db, env) {
+  const password = env.PROMART_ADMIN_PASSWORD
+  if (!password) return
+  if (password.length < 16 || password.length > 128)
+    throw new ShopError(400, 'PROMART_ADMIN_PASSWORD phải có từ 16 đến 128 ký tự.')
+  const configured = env.PROMART_ADMIN_EMAIL?.trim().toLowerCase()
+  if (configured !== undefined && !validEmail(configured))
+    throw new ShopError(400, 'PROMART_ADMIN_EMAIL phải là địa chỉ email hợp lệ.')
+
+  await db.transaction(async (tx) => {
+    // The first upgrade adopts only the account created by previous releases.
+    const owner =
+      (await tx.one('admins', { managed: 1 })) || (await tx.one('admins', { email: legacyAdminEmail }))
+    const email = configured ?? owner?.email ?? legacyAdminEmail
+    if (email !== owner?.email && (await tx.one('admins', { email })))
+      throw new ShopError(409, 'PROMART_ADMIN_EMAIL trùng với một tài khoản quản trị khác.')
+    const salt = owner?.salt || randomBytes(16).toString('hex')
+    const hash = (await derive(password, salt, 64)).toString('hex')
+    if (!owner) {
+      await tx.insert('admins', { email, salt, hash, managed: 1 })
+      return
+    }
+    const changed = owner.email !== email || owner.hash !== hash
+    if (!changed && owner.managed) return
+    if (changed) await tx.remove('admin_sessions', { email: owner.email })
+    await tx.update('admins', { email: owner.email }, { email, hash, managed: 1 })
+  })
+}
+
 function limit(count, windowMs = 60000) {
   return rateLimit({
     windowMs,
@@ -47,8 +79,7 @@ function installAuth(app, db, secure) {
         .trim()
         .toLowerCase()
       if (
-        !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ||
-        email.length > 254 ||
+        !validEmail(email) ||
         typeof password !== 'string' ||
         password.length < (admin ? 12 : 8) ||
         password.length > 128
@@ -100,4 +131,4 @@ function customer(req, res, next) {
   next()
 }
 
-module.exports = { installAuth, customer, limit }
+module.exports = { installAuth, customer, limit, syncAdmin }
