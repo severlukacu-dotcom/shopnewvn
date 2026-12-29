@@ -3,6 +3,7 @@ const derive = require('node:util').promisify(scrypt)
 const { rateLimit } = require('express-rate-limit')
 const { ShopError } = require('./database')
 
+const { agreement } = require('./policy')
 const digest = (value) => createHash('sha256').update(value).digest('hex')
 
 const validEmail = (email) => email.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)
@@ -101,7 +102,12 @@ function installAuth(app, db, secure) {
               await tx.remove('admin_invite', { slot: 1, digest: digestValue })
             }
             if (user || (await tx.one(users, { email }))) throw new ShopError(409, 'Email đã được đăng ký.')
-            await tx.insert(users, { email, salt, hash: key.toString('hex') })
+            await tx.insert(users, {
+              email,
+              salt,
+              hash: key.toString('hex'),
+              ...(admin ? {} : agreement(req.body)),
+            })
           } else if (
             !user ||
             !timingSafeEqual(key, Buffer.from(user.hash, 'hex')) ||

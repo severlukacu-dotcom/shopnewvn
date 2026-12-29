@@ -28,6 +28,9 @@ const logos = {
 function fields(body) {
   const { logo, price, old, months, category, active, delivery = 'manual' } = body
   if (!['manual', 'auto'].includes(delivery)) throw new ShopError(400, 'Cách giao hàng không hợp lệ.')
+  const { license = '', lead = '' } = body
+  if (typeof license !== 'string' || license.length > 800 || typeof lead !== 'string' || lead.length > 100)
+    throw new ShopError(400, 'Kiểm tra điều kiện sử dụng và thời gian giao hàng.')
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   const desc = typeof body.desc === 'string' ? body.desc.trim() : ''
   if (!name || name.length > 80 || !desc || desc.length > 1000)
@@ -63,6 +66,8 @@ function fields(body) {
     months,
     category,
     description: desc,
+    license: license.trim(),
+    lead: lead.trim(),
     active: +active,
     stock: body.stock,
     delivery,
@@ -88,6 +93,8 @@ async function catalog(db, fulfillment, initialStock) {
       .map(({ description, active, locked, version, reserved, ...p }) => ({
         ...p,
         delivery: p.delivery || 'manual',
+        license: p.license || '',
+        lead: p.lead || '',
         desc: description,
         locked: !!locked,
         ...(admin ? { active: !!active, version, reserved } : {}),
@@ -142,7 +149,12 @@ async function catalog(db, fulfillment, initialStock) {
         const current = await tx.one('products', { id, version })
         if (!current) return 0
         const previous = current.delivery || 'manual'
-        const values = fields({ delivery: previous, ...req.body })
+        const values = fields({
+          delivery: previous,
+          license: current.license || '',
+          lead: current.lead || '',
+          ...req.body,
+        })
         if (current.reserved && previous !== values.delivery)
           throw new ShopError(409, 'Sản phẩm đang được giữ cho đơn chờ thanh toán. Chưa thể đổi cách giao.')
         const stock =

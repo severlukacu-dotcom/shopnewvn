@@ -38,6 +38,15 @@ Vào **Sản phẩm → Sửa → Cách giao gói Pro** để chọn riêng cho 
 
 Sau khi ví đã trừ tiền hoặc máy chủ xác minh thanh toán với payOS, người mua mở **Đơn hàng của tôi** và chọn **Nhận gói Pro** để sao chép nội dung đã cấp từ kho. Với đơn chỉ nâng cấp theo email, chọn **Xem trạng thái nâng cấp**. Đơn có cả hai loại hiển thị phần giao tự động ngay trong lúc chờ nâng cấp. Khách có thể mở lại để xem cùng nội dung. Nạp ví xong vẫn cần xác nhận mua hàng.
 
+## Chính sách và hỗ trợ
+
+- Dùng đường dẫn trực tiếp `/admin`. Cửa hàng và biểu mẫu đăng nhập khách không hiển thị liên kết quản trị. Quyền truy cập API quản trị vẫn cần phiên đăng nhập riêng.
+- Chọn **Thông tin người bán** để nhập tên pháp lý, số đăng ký hoặc mã số thuế, địa chỉ, điện thoại, email và giờ hỗ trợ được phép công bố. Thông tin đã lưu xuất hiện trên trang mua hàng, `/chinh-sach` và trong dữ liệu các đơn mới. Không dùng trường này để lưu thông tin bí mật.
+- Trong **Sản phẩm**, lọc **Thiếu điều kiện** để bổ sung nguồn cấp, phạm vi giấy phép, điều kiện sử dụng và thời gian giao từng gói. Đối chiếu đầy đủ điều khoản nhà cung cấp và hồ sơ quyền phân phối trước khi bán. Rà soát nghĩa vụ thông báo với cơ quan có thẩm quyền theo Điều 14 Luật Thương mại điện tử và các nghĩa vụ bảo vệ dữ liệu. Website không tự nộp hồ sơ hay xác minh quyền bán.
+- Rà soát nội dung chính sách theo mô hình kinh doanh thực tế. Khi sửa chính sách, lưu bản đã công bố, cập nhật đồng thời phiên bản trong `policy.js` và ngày hiệu lực tại `public/policies.html`. Hệ thống lưu thời điểm và phiên bản khi khách đăng ký, đặt hàng hoặc nạp tiền. Các đơn cũ không được ghi bổ sung sự đồng ý.
+- Khách mở **Đơn hàng → Hỗ trợ** để gửi yêu cầu. Xem **Hỗ trợ → Chờ trả lời** trong trang quản trị và chọn **Làm mới** để kiểm tra tin mới. Phản hồi hiển thị trong cùng đơn. Không gửi mật khẩu hoặc mã kích hoạt qua hỗ trợ. Người bán tự đối soát và xử lý yêu cầu hoàn tiền.
+- **Xuất CSV** tải tất cả kết quả đã lọc của danh mục, đơn hàng hoặc giao dịch. Báo cáo loại trừ email khách, tin nhắn và nội dung giao từ kho. Tệp **Tải đơn** của khách là bản tóm tắt đơn, không phải hóa đơn thuế.
+
 ## Chạy cửa hàng
 
 ```sh

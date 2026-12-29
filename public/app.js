@@ -1,8 +1,8 @@
 const colors = [
-  '#12ba91,#006e5b',
-  '#ff413f,#d50016',
+  '#0fb692,#007363',
+  '#ff393e,#e60023',
   '#00cfc3,#8c25f7',
-  '#12568a,#00132b',
+  '#076aaf,#071a46',
   '#21cf73,#035633',
   '#699afa,#933eeb',
   '#eb2323,#300108',
@@ -54,12 +54,24 @@ async function loadShop() {
     else cart[key] = Math.min(q, limit)
   }
   localStorage.cart = JSON.stringify(cart)
+  const duration = $('#duration')
+  const previous = duration.value
+  duration.innerHTML =
+    '<option value="">Tất cả thời hạn</option>' +
+    [...new Set(shop.products.map((p) => p.months))]
+      .sort((a, b) => a - b)
+      .map((n) => '<option value="' + n + '">' + n + ' tháng</option>')
+      .join('')
+  duration.value = previous
+  if (duration.selectedIndex === -1) duration.selectedIndex = 0
+  recentProducts()
   render()
 }
 function syncHeader() {
   $('#count').textContent = Object.values(cart).reduce((a, b) => a + b, 0)
   $('#username').textContent = shop.email ? 'Tài khoản' : 'Đăng nhập'
   $('#balance').textContent = shop.email && !hidden ? money(shop.balance) : '••• ••• đ'
+  $('#eye').hidden = $('#balance').hidden = !shop.email
   $('#eye').innerHTML = icon(hidden ? 'eye-off' : 'eye')
   paint()
 }
@@ -81,14 +93,36 @@ function render() {
         `<button data-do="category" data-id="${i}" aria-pressed="${category === i}" class="${category === i ? 'active' : ''}">${icon(['layout-grid', 'sparkles', 'circle-play', 'palette', 'briefcase', 'heart'][i])}${c}</button>`,
     )
     .join('')
-  const query = $('#query').value.trim().toLowerCase()
+  const query = normalizeSearch($('#query').value)
+  const mode = $('#mode').value
+  const budget = $('#budget').value
+  const duration = +$('#duration').value
+  const inStock = $('#stockOnly').checked
+  const filters = [mode, budget, duration, inStock].filter(Boolean).length
+  $('#filterCount').textContent = filters
+  $('#filterCount').hidden = !filters
+  const sort = $('#sort').value
   const list = shop.products
-    .filter(
-      (p) =>
+    .filter((p) => {
+      const band = p.price < 50000 ? 'low' : p.price > 100000 ? 'high' : 'mid'
+      return (
         (!category || (category === 5 ? likes.includes(p.id) : p.category === categories[category])) &&
-        p.name.toLowerCase().includes(query),
+        (!mode || mode === p.delivery) &&
+        (!duration || duration === p.months) &&
+        (!inStock || available(p)) &&
+        (!budget || band === budget) &&
+        normalizeSearch(p.name + ' ' + p.category).includes(query)
+      )
+    })
+    .sort((a, b) =>
+      sort === 'stock'
+        ? Number(!!available(b)) - Number(!!available(a))
+        : sort === 'months'
+          ? b.months - a.months
+          : Number(sort) * (a.price - b.price),
     )
-    .sort((a, b) => $('#sort').value * (a.price - b.price))
+  $('#found').hidden = !(query || filters || category)
+  $('#found').innerHTML = list.length + ' sản phẩm <button data-do="reset">Xóa bộ lọc</button>'
   $('#grid').innerHTML =
     list
       .map(
@@ -98,14 +132,14 @@ function render() {
     <div class="info">
       <button class="product-name" data-do="detail" data-id="${p.id}">${escapeText(p.name)}</button>
       <small class="product-meta"><span>${icon('clock-3')} ${p.months} tháng</span>${stockLabel(p)}</small>
-      ${price(p)}
       <div class="deliver-label">${icon(p.delivery === 'auto' ? 'zap' : 'mail')}${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</div>
+      ${price(p)}
       <div class="buy-row">
         ${
           available(p)
             ? `<button class="buy" data-do="buy" data-id="${p.id}">${icon('zap')} Mua ngay</button>
         <button aria-label="Thêm ${escapeText(p.name)}" class="add" data-do="add" data-id="${p.id}">${icon('shopping-cart')}</button>`
-            : `<button class="buy disabled-stock" disabled>${icon(p.locked ? 'lock-keyhole' : 'package-x')} ${p.locked ? 'Tạm ngừng bán' : 'Đã hết hàng'}</button>`
+            : `<button class="buy more" data-do="detail" data-id="${p.id}">Xem chi tiết ${icon('arrow-right')}</button>`
         }
       </div>
     </div></article>`,
@@ -114,6 +148,34 @@ function render() {
     '<div class="empty">Không có sản phẩm phù hợp.<button class="outline" data-do="reset">Xem tất cả</button></div>'
   syncHeader()
 }
+function recentProducts(id) {
+  let entries = JSON.parse(localStorage.recentProducts || '[]')
+  if (id !== undefined) entries = [id, ...entries.filter((i) => i !== id)].slice(0, 4)
+  localStorage.recentProducts = JSON.stringify(entries)
+  const products = entries.map((i) => shop.products.find((p) => p.id === i)).filter(Boolean)
+  $('.recent').hidden = !products.length
+  $('#recentItems').innerHTML = products
+    .map(
+      (p) =>
+        `<button data-do="detail" data-id="${p.id}"><div class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</div><span>${escapeText(p.name)}<small>${money(p.price)} · ${stockText(p)}</small></span></button>`,
+    )
+    .join('')
+}
+$('#clearRecent').onclick = () => {
+  localStorage.removeItem('recentProducts')
+  recentProducts()
+}
+$('#filterButton').onclick = () => {
+  $('#options').hidden = !$('#options').hidden
+  $('#filterButton').setAttribute('aria-expanded', String(!$('#options').hidden))
+}
+$('#options').onchange = render
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && !modal.open && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== $('#query')) {
+    e.preventDefault()
+    $('#query').focus()
+  }
+})
 $('#query').oninput = $('#sort').onchange = render
 $('#query').onkeydown = (e) => {
   if (e.key === 'Enter') $('#catalog').scrollIntoView()
@@ -130,7 +192,7 @@ function clearView() {
 modal.onclose = () => {
   if (!modal.open) {
     clearView()
-    if (modal.querySelector('.receipt')) modal.replaceChildren()
+    modal.replaceChildren()
   }
 }
 function show(title, body) {
@@ -140,12 +202,23 @@ function show(title, body) {
   modal.scrollTop = 0
   paint()
 }
+function deliveryTime(p) {
+  return p.delivery === 'auto'
+    ? 'Ngay sau xác nhận thanh toán'
+    : p.lead || 'Liên hệ người bán để xác nhận thời gian nâng cấp trước khi mua.'
+}
+function conditions(p) {
+  return `<small class="license">${escapeText(deliveryTime(p))}${p.license ? '<br>' + escapeText(p.license) : ''}</small>`
+}
 function detail(i) {
+  recentProducts(+i)
   const p = shop.products.find((item) => item.id === +i)
   show(
     escapeText(p.name),
     `${cover(p)}<p>${escapeText(p.desc)}</p><div class="row">Gói ${p.months} tháng ${price(p)}</div>
     ${stockLabel(p)}
+    ${conditions(p)}
+    <a class="legal-link" href="/chinh-sach#ban-quyen" target="_blank" rel="noopener">Quyền sử dụng, đổi trả và hỗ trợ</a>
     <small class="delivery-note">${p.delivery === 'auto' ? 'Sau khi thanh toán, mở Đơn hàng → Nhận gói Pro để lấy nội dung từ kho.' : 'Nhập email tài khoản cần nâng cấp khi thanh toán. Cửa hàng sẽ kích hoạt thủ công và cập nhật trạng thái đơn.'}</small>
     ${
       available(p)
@@ -170,14 +243,18 @@ function login(next, register = false) {
   show(
     register ? 'Tạo tài khoản' : 'Đăng nhập',
     `${authForm(register)}
-    <button data-do="${register ? 'login' : 'register'}">${register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký'}</button>
-    <a class="sub-link" href="/admin">${icon('shield-check')} Đăng nhập quản trị</a>`,
+    <button data-do="${register ? 'login' : 'register'}">${register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký'}</button>`,
   )
-  bindAuth(register, false, async () => {
-    await loadShop()
-    if (next) await next()
-    else modal.close()
-  })
+  bindAuth(
+    register,
+    false,
+    async () => {
+      await loadShop()
+      if (next) await next()
+      else modal.close()
+    },
+    shop.terms,
+  )
 }
 function change(i, delta) {
   const limit = available(shop.products.find((p) => p.id === +i))
@@ -194,7 +271,7 @@ function lines(items, edit) {
     .map(
       (p) => `<div class="row item">
     <div class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</div>
-    <div>${escapeText(p.name)}<small>${p.months} tháng · ${money(p.price)} ${edit ? '' : '× ' + items[p.id]}</small></div>
+    <div>${escapeText(p.name)}<small>${p.months} tháng · ${p.old > p.price ? `<del>${money(p.old)}</del> ` : ''}${money(p.price)} ${edit ? '' : '× ' + items[p.id]}</small></div>
     ${edit ? `<div class="stepper"><button data-do="minus" data-id="${p.id}" aria-label="Giảm">${items[p.id] === 1 ? icon('trash-2') : '−'}</button>${items[p.id]}<button data-do="add" data-id="${p.id}" aria-label="Tăng" ${items[p.id] >= available(p) ? 'disabled' : ''}>+</button></div>` : `<b>${money(p.price * items[p.id])}</b>`}
     </div>`,
     )
@@ -229,6 +306,9 @@ function checkout(items, cartOrder, resume = false) {
   const selected = shop.products.filter((p) => items[p.id])
   const manual = selected.filter((p) => p.delivery !== 'auto')
   const instant = selected.filter((p) => p.delivery === 'auto')
+  const conditionsByProduct = Object.fromEntries(
+    selected.map(({ id, license, lead, months }) => [id, { license, lead, months }]),
+  )
   const modes = Object.fromEntries(selected.map((p) => [p.id, p.delivery]))
   show(
     'Thanh toán',
@@ -254,12 +334,15 @@ function checkout(items, cartOrder, resume = false) {
       </div>`
           : ''
       }
+      <details class="terms-details"><summary>Thời gian giao và điều kiện sử dụng</summary>${selected.map((p) => `<b>${escapeText(p.name)} · ${p.months} tháng</b>${conditions(p)}`).join('')}</details>
+      <small>Giao trực tuyến · Phí giao hàng 0đ. Tổng tiền đã bao gồm các khoản cửa hàng thu.</small>
       <b>Phương thức thanh toán</b>
       <label class="choice">${icon('wallet')}<span>Ví ProMart<small>Số dư · ${money(shop.balance)}</small></span>
         <input type="radio" name="method" value="wallet" ${enough ? 'checked' : ''}></label>
       <label class="choice">${icon('qr-code')}<span>Chuyển khoản ngân hàng<small>Quét VietQR qua payOS</small></span>
         <input type="radio" name="method" value="payos" ${!enough ? 'checked' : ''}></label>
       <small id="paymentNote"></small>
+      ${agreementBox()}
       <button class="primary" id="payButton"></button>
     </form>
     ${cartOrder ? '<button data-do="cart">Quay lại giỏ hàng</button>' : ''}`,
@@ -295,7 +378,15 @@ function checkout(items, cartOrder, resume = false) {
     )
     if (method === 'wallet' && !enough) return topup(Math.max(10000, amount - shop.balance), true)
     submitPayment(
-      { kind: 'order', cart: checkoutItems, method, amount, recipients: deliveryEmails, modes },
+      {
+        kind: 'order',
+        cart: checkoutItems,
+        method,
+        amount,
+        recipients: deliveryEmails,
+        modes,
+        conditions: conditionsByProduct,
+      },
       cartOrder,
     )
   }
@@ -311,7 +402,7 @@ function topup(amount = 100000, resume = false) {
       <small>Mỗi lần nạp từ 10.000đ đến 10.000.000đ.</small>
       <div class="choice">${icon('qr-code')}<span>Chuyển khoản ngân hàng<small>Quét VietQR qua payOS</small></span>${icon('circle-check')}</div>
       <small>${shop.demo ? 'Không nạp tiền thật trên bản dùng thử.' : shop.payos ? 'Tiền sẽ được cộng vào ví sau khi payOS xác nhận.' : 'Cửa hàng chưa kết nối payOS. Chưa thể nhận tiền nạp.'}</small>
-      <button class="primary" ${shop.payos ? '' : 'disabled'}>Tạo mã QR nạp tiền</button>
+      ${agreementBox()}<button class="primary" ${shop.payos ? '' : 'disabled'}>Tạo mã QR nạp tiền</button>
     </form><button data-do="${resume ? 'resume' : 'wallet'}">${resume ? 'Quay lại thanh toán' : 'Xem lịch sử ví'}</button>`,
   )
   const form = $('#topup')
@@ -343,7 +434,7 @@ async function submitPayment(data, cartOrder, resume = false) {
   const key = sessionStorage.getItem(storageKey) || requestKey()
   sessionStorage.setItem(storageKey, key)
   try {
-    const p = await api('payments', { ...data, key })
+    const p = await api('payments', { ...data, key, terms: shop.terms })
     sessionStorage.removeItem(storageKey)
     if (cartOrder && ['paid', 'pending'].includes(p.status)) {
       for (const [id, q] of Object.entries(data.cart)) {
@@ -359,6 +450,7 @@ async function submitPayment(data, cartOrder, resume = false) {
     paymentView(p)
   } catch (err) {
     if (err.status === 409 || err.status === 400) {
+      sessionStorage.removeItem(storageKey)
       await loadShop()
       modal.close()
     }
@@ -522,33 +614,125 @@ async function receive(id) {
       }
     }
 }
+function orderSummary(order) {
+  const summary = [
+    'ProMart · Chi tiết đơn #' + (order.code || order.id),
+    dateText(order.created),
+    order.email,
+    order.state,
+    '',
+  ]
+  const seller = Object.values(order.seller || {}).filter(Boolean)
+  if (seller.length) summary.push('Người bán', ...seller, '')
+  for (const p of order.items)
+    summary.push(
+      p.name + ' · ' + p.months + ' tháng · ' + money(p.price) + ' × ' + p.q + ' = ' + money(p.price * p.q),
+      p.old > p.price ? 'Giá tham chiếu ' + money(p.old) : '',
+      p.desc,
+      p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email',
+      deliveryTime(p),
+      p.license,
+      '',
+    )
+  summary.push(
+    'Tổng cộng ' + money(order.total),
+    order.method === 'wallet'
+      ? 'Ví ProMart'
+      : order.method === 'payos'
+        ? 'Chuyển khoản qua payOS'
+        : 'Đơn thử nghiệm',
+  )
+  if (order.terms)
+    summary.push(
+      'Đồng ý điều khoản phiên bản ' + order.terms + ' lúc ' + dateText(order.accepted),
+      location.origin + '/chinh-sach',
+    )
+  downloadFile('ProMart-' + (order.code || order.id) + '.txt', summary.join('\r\n'))
+}
+function support(order) {
+  show(
+    'Hỗ trợ đơn #' + escapeText(order.code || order.id.slice(0, 8)),
+    `<form id="support">
+    ${chatHistory(order, 'buyer')}
+    <button class="primary">${icon('send')} Gửi yêu cầu</button>
+    </form><button data-do="orders">Trở về đơn hàng</button>`,
+  )
+  const thread = $('.thread')
+  thread.scrollTop = thread.scrollHeight
+  $('#support').onsubmit = async (event) => {
+    event.preventDefault()
+    const form = event.target
+    const send = form.querySelector('button')
+    send.disabled = true
+    try {
+      await api('orders/' + order.id + '/support', { text: form.elements.text.value })
+      await orders()
+      notify('Đã tiếp nhận yêu cầu. Xem phản hồi trong mục Hỗ trợ của đơn này.')
+    } finally {
+      send.disabled = false
+    }
+  }
+}
 async function orders() {
   if (!shop.email) return login(orders)
   const list = await api('orders')
   show(
     'Đơn hàng của tôi',
-    list
-      .map(
-        (o) => `<div class="order">
-    <div class="row"><b>#${o.code || o.id.slice(0, 8)}</b>${badge(o.status, o.state)}</div>
-    <small>${dateText(o.created)} · ${o.method === 'wallet' ? 'Ví ProMart' : o.method === 'payos' ? 'payOS' : 'Đơn thử nghiệm'}</small>
-    <p>${o.items.map((p) => escapeText(p.name) + ' × ' + p.q).join('<br>')}</p>
-    <div class="row"><b>${money(o.total)}</b>
-    ${o.code ? `<button class="outline" data-do="payment" data-id="${o.code}">${o.status === 'pending' ? 'Thanh toán' : 'Giao dịch'}</button>` : ''}
-    ${o.state === 'Chờ xác nhận' ? `<button data-do="legacy" data-id="${o.id}">Hủy đơn</button>` : ''}</div>
-    ${
-      o.status === 'paid'
-        ? receiptButton(
-            o.id,
-            o.items.some((item) => item.delivery === 'auto'),
-          )
-        : ''
-    }
-    </div>`,
-      )
-      .join('') ||
-      '<p>Bạn chưa đặt đơn hàng nào.</p><button class="primary" data-do="browse">Chọn sản phẩm</button>',
+    list.length
+      ? `<label class="search">${icon('search')}<input type="search" aria-label="Tìm đơn hàng" placeholder="Mã đơn hoặc tên sản phẩm" id="orderQuery"></label><div id="orders"></div>`
+      : '<p>Bạn chưa đặt đơn hàng nào.</p><button class="primary" data-do="browse">Chọn sản phẩm</button>',
   )
+  if (!list.length) return
+  const container = $('#orders')
+  function display() {
+    const query = normalizeSearch($('#orderQuery').value)
+    container.innerHTML =
+      list
+        .filter((o) =>
+          normalizeSearch([o.code, o.state, ...o.items.map((p) => p.name)].join(' ')).includes(query),
+        )
+        .map((o) => {
+          const reply = o.messages.at(-1)?.author
+          const code = escapeText(o.code || o.id.slice(0, 8))
+          const id = escapeText(o.id)
+          const again =
+            o.status === 'paid' &&
+            o.items.every((item) => available(shop.products.find((p) => p.id === item.id)) >= item.q)
+          return `<div class="order">
+      <div class="row"><b>#${code}</b>${badge(o.status, o.state)}</div>
+      <small>${dateText(o.created)} · ${o.method === 'wallet' ? 'Ví ProMart' : o.method === 'payos' ? 'payOS' : 'Đơn thử nghiệm'}</small>
+      ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}</summary><small>${p.months} tháng · ${money(p.price)} mỗi gói · ${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
+      <div class="row"><b>${money(o.total)}</b>
+      ${o.code ? `<button class="outline" data-do="payment" data-id="${o.code}">${o.status === 'pending' ? 'Thanh toán' : 'Giao dịch'}</button>` : ''}
+      ${o.state === 'Chờ xác nhận' ? `<button data-do="legacy" data-id="${id}">Hủy đơn</button>` : ''}</div>
+      ${
+        o.status === 'paid'
+          ? receiptButton(
+              o.id,
+              o.items.some((p) => p.delivery === 'auto'),
+            )
+          : ''
+      }
+      <div class="order-actions">
+      <button data-thread="${id}">${icon('messages-square')}${reply === 'shop' ? 'Xem phản hồi' : reply ? 'Đã gửi hỗ trợ' : 'Hỗ trợ'}</button>
+      <button data-download="${id}">${icon('download')}Tải đơn</button>
+      ${again ? `<button data-repeat="${id}">${icon('repeat')}Mua lại</button>` : ''}
+      </div></div>`
+        })
+        .join('') || '<p>Không tìm thấy đơn hàng.</p>'
+    paint()
+  }
+  $('#orderQuery').oninput = display
+  container.onclick = (e) => {
+    const b = e.target.closest('[data-thread],[data-download],[data-repeat]')
+    if (!b) return
+    const { thread, download, repeat } = b.dataset
+    const order = list.find((o) => o.id === (thread || download || repeat))
+    if (thread) return support(order)
+    if (download) return orderSummary(order)
+    checkout(Object.fromEntries(order.items.map((p) => [p.id, p.q])), false)
+  }
+  display()
 }
 function help() {
   show(
@@ -572,6 +756,10 @@ const actions = {
   login: () => login(authNext),
   logout: async () => {
     await api('logout', {})
+    deliveryEmails = {}
+    for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith('resume:') || key.startsWith('intent:' + shop.email)) sessionStorage.removeItem(key)
+    }
     modal.close()
     await loadShop()
   },
@@ -587,7 +775,9 @@ const actions = {
   },
   reset: () => {
     category = 0
-    $('#query').value = ''
+    $('#query').value = $('#mode').value = $('#budget').value = $('#duration').value = ''
+    $('#sort').value = '0'
+    $('#stockOnly').checked = false
     render()
   },
   category: (i) => {
@@ -640,6 +830,20 @@ document.addEventListener('click', async (e) => {
 })
 async function start() {
   await loadShop()
+  api('storefront')
+    .then((info) => {
+      $('#sellerInfo').textContent = [
+        info.name,
+        info.registration,
+        info.address,
+        info.phone,
+        info.email,
+        info.hours,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    })
+    .catch(() => {})
   const code = new URLSearchParams(location.search).get('payment')
   if (code && /^\d{12}$/.test(code)) {
     history.replaceState(null, '', '/')

@@ -16,7 +16,7 @@
   position: relative;
   isolation: isolate;
   padding: 48px 40px;
-  background: linear-gradient(140deg, #043d33, #008565);
+  background: linear-gradient(140deg, #15227f, #365af2);
   color: white;
 }
 .admin-art svg {
@@ -34,7 +34,7 @@
   letter-spacing: -1.6px;
 }
 .admin-art p {
-  color: #daf9e9;
+  color: #e2ebff;
   font-size: 15px;
 }
 .admin-form {
@@ -45,7 +45,7 @@
 }
 #switch {
   margin: 24px auto 0;
-  color: var(--green);
+  color: var(--accent);
 }
 .page-heading {
   margin: 32px 0 24px;
@@ -59,14 +59,14 @@
   grid-template-columns: repeat(4, 1fr);
   gap: 16px;
 }
-.metrics > div,
+.metrics > button,
 .gateway,
 .panel {
   background: white;
   border: 1px solid var(--line);
   border-radius: 16px;
 }
-.metrics > div {
+.metrics > button {
   display: grid;
   gap: 9px;
   grid-template-columns: 40px 1fr;
@@ -80,15 +80,15 @@
 }
 .metrics span {
   font-size: 13px;
-  color: #52655f;
+  color: #586783;
 }
-.metrics svg,
+.metrics svg:first-child,
 .gateway svg {
-  color: var(--green);
+  color: var(--accent);
   padding: 9px;
   width: 38px;
   height: 38px;
-  background: #e6f8ef;
+  background: #e9eeff;
   border-radius: 11px;
 }
 .gateway {
@@ -97,8 +97,8 @@
   align-items: center;
   padding: 16px 20px;
   margin: 20px 0;
-  background: #edf9f3;
-  border-color: #d0ecdf;
+  background: #eef4ff;
+  border-color: #dbe4fc;
 }
 .gateway svg {
   background: white;
@@ -117,7 +117,6 @@
   padding: 16px 20px;
   gap: 15px;
 }
-.tools nav,
 .tools .search {
   margin: 0;
 }
@@ -129,8 +128,8 @@ nav button {
   border-radius: 10px;
 }
 .current {
-  background: #e0f6ed;
-  color: var(--green);
+  background: #e7edff;
+  color: var(--accent);
 }
 table {
   border-collapse: collapse;
@@ -150,8 +149,8 @@ td {
 }
 th {
   font-weight: 600;
-  background: #f4f8f6;
-  color: #5c6c66;
+  background: #f6f8fc;
+  color: #56617c;
 }
 td button.primary,
 td button.outline {
@@ -210,7 +209,7 @@ td button.outline {
   .metrics {
     gap: 9px;
   }
-  .metrics > div {
+  .metrics > button {
     display: flex;
     flex-direction: column;
     align-items: start;
@@ -282,14 +281,6 @@ td button svg {
 .tools {
   flex-wrap: wrap;
 }
-.tools nav {
-  gap: 3px;
-  max-width: 100%;
-  flex-wrap: wrap;
-}
-.tools nav button {
-  padding: 11px 13px;
-}
 .tools .primary {
   order: 3;
   padding: 11px 15px;
@@ -310,8 +301,8 @@ td button svg {
   width: 42px;
   height: 42px;
   flex-shrink: 0;
-  background: #e9f8f2;
-  color: var(--green);
+  background: #edf2ff;
+  color: var(--accent);
   border-radius: 12px;
 }
 .prod-logo s {
@@ -338,7 +329,7 @@ td button svg {
   line-height: 1.4;
   padding: 11px 12px;
   color: inherit;
-  border: 1px solid #dbe6e1;
+  border: 1px solid #dce3ef;
   border-radius: 10px;
   resize: vertical;
 }
@@ -359,21 +350,17 @@ td button svg {
 }
 #editor .switch input {
   width: 18px;
-  accent-color: var(--green);
+  accent-color: var(--accent);
 }
 .hint {
-  background: #edf9f3;
+  background: #eef4ff;
   border-radius: 10px;
   padding: 13px;
-  color: #11634c;
+  color: #26448a;
   font-size: 13px;
   line-height: 1.55;
 }
 @media (max-width: 760px) {
-  .tools nav {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
   .tools .primary,
   .tools .search {
     width: 100%;
@@ -404,7 +391,7 @@ td button svg {
 }
 .stock-hint {
   justify-content: space-between;
-  background: #f4f8f6;
+  background: #f6f8fc;
   border-radius: 10px;
   padding: 12px;
   line-height: 1.55;
@@ -473,6 +460,265 @@ td button svg {
   font-size: 13px;
 }
 #batchCount {
-  color: var(--green);
+  color: var(--accent);
   font-weight: 600;
+}
+.admin-tag {
+  background: #edf2ff;
+  color: #2346d4;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 7px;
+}
+.admin-art {
+  background:
+    radial-gradient(ellipse at 100% 90%, #57a7ff, transparent 52%),
+    linear-gradient(130deg, #122dad, #395dfb 80%);
+  overflow: hidden;
+}
+.admin-art:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('/waves.svg') no-repeat bottom/155% auto;
+  opacity: 0.7;
+}
+.metrics > button {
+  text-align: left;
+  position: relative;
+  justify-content: start;
+  gap: 12px;
+  line-height: 1.2;
+}
+.metrics > button:hover {
+  box-shadow: 0 8px 26px #3456ad12;
+  border-color: #a2b3ff;
+}
+.metrics > button svg:last-child {
+  position: absolute;
+  bottom: 17px;
+  right: 17px;
+  color: #8390aa;
+  width: 18px;
+}
+.metrics > button:first-child {
+  color: white;
+  background: linear-gradient(125deg, #213bdb, #537aff);
+  border-color: transparent;
+}
+.metrics > button:first-child span,
+.metrics > button:first-child svg:last-child {
+  color: white;
+}
+.metrics > button:first-child svg:first-child {
+  color: white;
+  background: #ffffff28;
+}
+.metrics > button:nth-child(2) svg:first-child {
+  background: #eeecff;
+  color: #7046ee;
+}
+.metrics > button:nth-child(3) svg:first-child {
+  background: #fff0ea;
+  color: #ce4d1a;
+}
+.metrics > button:nth-child(4) svg:first-child {
+  background: #e3f8f2;
+  color: #0c8467;
+}
+.metrics b {
+  letter-spacing: -0.04em;
+}
+#incomplete {
+  padding: 14px 17px;
+  background: #fff6e4;
+  border: 1px solid #ffe3b2;
+  color: #845004;
+  border-radius: 12px;
+  margin-bottom: 18px;
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#incomplete svg:last-child {
+  margin-left: auto;
+}
+.panel nav {
+  margin: 0;
+  padding: 14px 18px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+}
+.panel nav button {
+  padding: 12px 16px;
+}
+.panel nav b {
+  background: #e44159;
+  color: white;
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.panel nav .current {
+  background: #eef2ff;
+  color: #244dea;
+}
+.tools {
+  justify-content: start;
+}
+.tools .search {
+  margin: 0;
+  max-width: 380px;
+}
+.tools button,
+.tools select {
+  font-size: 13px;
+  padding: 11px 13px;
+  min-height: 41px;
+}
+.tools button svg {
+  width: 17px;
+  height: 17px;
+}
+#export {
+  margin-left: auto;
+}
+.pagination {
+  border-top: 1px solid var(--line);
+  padding: 13px 20px;
+  font-size: 13px;
+  gap: 12px;
+}
+.pagination .outline {
+  padding: 7px;
+}
+.pagination svg {
+  width: 16px;
+  height: 16px;
+}
+.pagination .row-actions {
+  flex-shrink: 0;
+}
+.excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+tbody tr:hover {
+  background: #f9fbff;
+}
+#editor .primary,
+#editor .outline {
+  font-size: 13px;
+}
+@media (max-width: 1050px) {
+  .panel nav button {
+    padding: 10px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .metrics > button {
+    padding: 15px;
+    gap: 6px;
+  }
+  .metrics > button svg:last-child {
+    display: none;
+  }
+  .metrics b {
+    font-size: 20px;
+  }
+}
+@media (max-width: 760px) {
+  .admin-tag {
+    display: none;
+  }
+  .panel nav {
+    flex-wrap: nowrap;
+    gap: 7px;
+    overflow-x: auto;
+    padding: 10px;
+  }
+  .panel nav button {
+    padding: 10px;
+    flex-shrink: 0;
+  }
+  .page-heading h2 {
+    font-size: 23px;
+  }
+  .page-heading {
+    gap: 15px;
+  }
+  .page-heading .outline {
+    height: 40px;
+    font-size: 12px;
+    padding: 8px 10px;
+  }
+  .metrics > button {
+    gap: 9px;
+    padding: 13px;
+  }
+  .metrics b {
+    font-size: 17px;
+  }
+  .metrics span {
+    font-size: 12px;
+  }
+  .tools {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .tools .search,
+  .tools .primary {
+    grid-column: 1/-1;
+  }
+  .tools select,
+  .tools button {
+    padding: 9px 6px;
+    font-size: 12px;
+  }
+  .tools .outline {
+    width: 100%;
+  }
+  .prod {
+    justify-content: flex-end;
+  }
+  .admin-art h1 {
+    margin: 0;
+  }
+  #editor {
+    padding: 17px;
+  }
+  #editor .save-row button {
+    padding: 11px;
+  }
+}
+@media (max-width: 420px) {
+  .bar {
+    gap: 10px;
+  }
+  .bar svg {
+    display: none;
+  }
+  .bar .brand {
+    font-size: 18px;
+    letter-spacing: -0.7px;
+  }
+  .bar .brand img {
+    width: 25px;
+  }
+  .pagination {
+    padding: 11px;
+  }
+  .metrics > button {
+    padding: 10px;
+  }
+  .metrics b {
+    font-size: 16px;
+  }
 }

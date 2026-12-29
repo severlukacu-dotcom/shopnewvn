@@ -3,6 +3,8 @@ const { PayOS } = require('@payos/node')
 const QRCode = require('qrcode')
 const { ShopError } = require('./database')
 const { customer, limit } = require('./auth')
+const { profile } = require('./storefront')
+const { agreement } = require('./policy')
 const { recipients } = require('./delivery')
 
 const keyNames = ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY']
@@ -63,6 +65,13 @@ function quote(data, products, email) {
     const item = { ...products[id], q }
     if (data.modes && data.modes[id] !== item.delivery)
       throw new ShopError(409, 'Cách giao hàng đã thay đổi. Vui lòng kiểm tra lại.')
+    if (
+      data.conditions &&
+      (data.conditions[id]?.license !== item.license ||
+        data.conditions[id]?.lead !== item.lead ||
+        data.conditions[id]?.months !== item.months)
+    )
+      throw new ShopError(409, 'Điều kiện sản phẩm đã đổi. Vui lòng xem lại trước khi đặt hàng.')
     return { ...item, recipients: recipients(data, item, email) }
   })
   if (!items.length) throw new ShopError(400, 'Giỏ hàng đang trống.')
@@ -143,6 +152,7 @@ function payments(db, settings, catalog) {
         }
         return { code: old.code }
       }
+      const consent = agreement(data)
       const { amount, items } = quote(
         data,
         Object.fromEntries((await catalog.list(false, tx)).map((p) => [p.id, p])),
@@ -162,6 +172,7 @@ function payments(db, settings, catalog) {
           id: orderId,
           email,
           items: JSON.stringify(items),
+          seller: JSON.stringify(await profile(tx)),
           total: amount,
           state: 'Chờ thanh toán',
           created: now,
@@ -171,6 +182,7 @@ function payments(db, settings, catalog) {
         code,
         email,
         request_key: key,
+        ...consent,
         order_id: orderId,
         method,
         amount,

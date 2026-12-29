@@ -1,3 +1,5 @@
+const storefront = require('./storefront')
+const policy = require('./policy')
 const express = require('express')
 const catalog = require('./catalog')
 const { delivery } = require('./delivery')
@@ -32,13 +34,18 @@ async function createApp(db, gateway, env = process.env) {
     await db.ping()
     res.json({ ok: true })
   })
+  app.get('/chinh-sach', (req, res) => res.sendFile(__dirname + '/public/policies.html'))
+  app.get(['/admin', '/admin.html'], (_, res, next) => {
+    res.set('X-Robots-Tag', 'noindex, nofollow')
+    next()
+  })
   app.get('/admin', (req, res) => res.sendFile(__dirname + '/public/admin.html'))
   app.use(express.static(__dirname + '/public'))
   app.use('/icons', express.static(__dirname + '/node_modules/simple-icons/icons'))
   app.use('/fonts', express.static(__dirname + '/node_modules/@fontsource/be-vietnam-pro'))
   app.get('/lucide.js', (req, res) => res.sendFile(__dirname + '/node_modules/lucide/dist/umd/lucide.min.js'))
-  // An inventory batch can contain 50 lines of 1,500 UTF-8 characters each.
-  app.use('/api/admin/products', express.json({ limit: '256kb' }))
+  // Allow admin batches and multi-item checkouts with per-product license conditions.
+  app.use(['/api/admin/products', '/api/payments'], express.json({ limit: '256kb' }))
   app.use('/api', express.json({ limit: '16kb' }), (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (req.method === 'POST') {
@@ -60,13 +67,14 @@ async function createApp(db, gateway, env = process.env) {
   })
   const pay = payments(db, config, products)
   pay.install(app)
+  storefront.installPublic(app, db)
 
   app.locals.sweep = pay.sweep
   const newest = (a, b) => b.created - a.created
   async function transactions(filter = {}) {
     return (await db.rows('payments', filter))
       .sort(newest)
-      .map(({ code, email, amount, order_id, method, status, created, paid_at }) => ({
+      .map(({ code, email, amount, order_id, method, status, created, paid_at, terms, accepted }) => ({
         code,
         email,
         amount,
@@ -75,18 +83,38 @@ async function createApp(db, gateway, env = process.env) {
         status,
         created,
         paidAt: paid_at,
+        terms,
+        accepted,
       }))
   }
   async function orders(filter, txs) {
+    const chats = await storefront.conversations(db, filter)
     const byOrder = new Map(txs.map((p) => [p.orderId, p]))
     return (await db.rows('orders', filter)).sort(newest).map((o) => {
-      const { code, method, status } = byOrder.get(o.id) || {}
-      return { ...o, items: JSON.parse(o.items), code, method, status }
+      const { code, method, status, terms, accepted } = byOrder.get(o.id) || {}
+      return {
+        ...o,
+        seller: o.seller ? JSON.parse(o.seller) : null,
+        items: JSON.parse(o.items),
+        code,
+        method,
+        status,
+        terms,
+        accepted,
+        messages: (chats.get(o.id) || []).map(({ author, text, created }) => ({ author, text, created })),
+      }
     })
   }
   app.get('/api/shop', async (req, res) => {
     const [items, balance] = await Promise.all([products.list(), req.email ? db.balance(req.email) : 0])
-    res.json({ products: items, demo: config.demo, email: req.email, balance, payos: config.enabled() })
+    res.json({
+      terms: policy.version,
+      products: items,
+      demo: config.demo,
+      email: req.email,
+      balance,
+      payos: config.enabled(),
+    })
   })
   app.get('/api/wallet', customer, async (req, res) => {
     const history = (await transactions({ email: req.email })).filter(
@@ -112,6 +140,7 @@ async function createApp(db, gateway, env = process.env) {
     if (!req.admin) throw new ShopError(401, 'Vui lòng đăng nhập quản trị.')
     next()
   })
+  storefront.installAdmin(app, db)
   products.install(app)
   config.install(app)
   app.get('/api/admin/dashboard', async (req, res) => {
@@ -128,6 +157,7 @@ async function createApp(db, gateway, env = process.env) {
       .sort((a, b) => a.email.localeCompare(b.email))
     res.json({
       email: req.admin,
+      storefront: await storefront.profile(db),
       payos: config.enabled(),
       settings: config.info(),
       products: items,

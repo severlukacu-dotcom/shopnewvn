@@ -1,6 +1,8 @@
 const { MongoClient } = require('mongodb')
 
 const unique = {
+  storefront: 'id',
+  support_messages: 'id',
   users: 'email',
   admins: 'email',
   sessions: 'token',
@@ -43,7 +45,7 @@ async function mongo(uri, name) {
         .createIndex({ [key]: 1 }, { unique: true, partialFilterExpression: { [key]: { $type: 'string' } } })
     }
     await db.collection('payments').createIndex({ method: 1, status: 1, created: 1 })
-    for (const table of ['wallet_entries', 'orders'])
+    for (const table of ['wallet_entries', 'orders', 'support_messages'])
       await db.collection(table).createIndex({ email: 1, created: -1 })
     for (const table of ['sessions', 'admin_sessions']) await db.collection(table).createIndex({ expires: 1 })
   } catch (err) {

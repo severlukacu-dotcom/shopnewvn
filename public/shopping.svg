@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 315">
+<defs>
+ <linearGradient id="paper" x1=".08" y1=".12" x2=".76" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#eff7ff"/><stop offset=".87" stop-color="#cad9ff"/><stop offset="1" stop-color="#acc2fd"/></linearGradient>
+ <linearGradient id="edge" x2=".3" y2="1"><stop stop-color="#b4d3ff"/><stop offset=".45" stop-color="#7798e4"/><stop offset=".87" stop-color="#5279e5"/><stop offset="1" stop-color="#adcfff"/></linearGradient>
+ <linearGradient id="inside" x2="0" y2="1"><stop stop-color="#182ca3"/><stop offset="1" stop-color="#7695e1"/></linearGradient>
+ <linearGradient id="handle" x2=".9" y2=".4"><stop stop-color="#f9ffff"/><stop offset=".5" stop-color="#cfe2ff"/><stop offset="1" stop-color="#97bbfc"/></linearGradient>
+ <linearGradient id="rim" x2=".7" y2=".9"><stop stop-color="#fff"/><stop offset=".72" stop-color="#d6e8ff"/><stop offset="1" stop-color="#859eef"/></linearGradient>
+ <linearGradient id="bolt" x1=".26" y1=".12" x2=".67" y2=".98"><stop stop-color="#64c3ff"/><stop offset=".38" stop-color="#3d86ff"/><stop offset=".7" stop-color="#294bfd"/><stop offset="1" stop-color="#371ee0"/></linearGradient>
+ <filter id="shadow" width="200%" height="200%" x="-50%" y="-50%"><feGaussianBlur stdDeviation="6"/></filter>
+ <filter id="soft"><feGaussianBlur stdDeviation="1.7"/></filter>
+ <path id="lightning" d="M149 122Q153 118 158 121Q162 123 159 130L141 169L171 169Q182 169 175 179L107 256Q100 261 99 253L114 202H84Q74 202 81 192Z"/>
+</defs>
+<g transform="rotate(-10 165 158)">
+ <path d="M103 94V68C103 -2 196 -2 196 68L196 94" stroke="#799ff3" stroke-width="16" fill="none"/>
+ <path d="M103 94V68C103 -2 196 -2 196 68L196 94" stroke="url(#handle)" stroke-width="12" fill="none"/>
+ <path d="M49 77L85 64Q91 62 102 63L251 74Q262 75 262 85L272 253Q272 265 265 269L221 286Z" fill="url(#edge)" stroke="url(#rim)" stroke-width="3"/>
+ <path d="M50 77L97 65L253 78L214 98Z" fill="url(#inside)"/>
+ <path d="M236 91L251 241L269 264L220 283Z" fill="#3858bd" opacity=".68"/>
+ <path d="M256 81L253 240L271 262Z" fill="#accaff" opacity=".65"/>
+ <path d="M51 78L208 92Q220 93 220 105L226 272Q226 287 213 287L43 270Q29 269 31 252L42 88Q42 77 51 78" fill="url(#paper)" stroke="url(#rim)" stroke-width="4"/>
+ <path d="M48 81L211 96Q216 96 217 110L222 271" stroke="#fff" stroke-width="3" fill="none" opacity=".8"/>
+ <path d="M45 255L211 273" stroke="white" stroke-width="7" filter="url(#shadow)" opacity=".7"/>
+ <path d="M87 112V76C87 5 178 12 178 85L179 121" stroke="#5b8aeb" stroke-width="20" fill="none" filter="url(#shadow)" stroke-linecap="round" opacity=".6"/>
+ <path d="M80 110V77C80 9 171 13 171 84V118" stroke="#95aee6" stroke-width="17" fill="none" stroke-linecap="round"/>
+ <path d="M79 108V77C79 8 169 12 169 84V116" stroke="url(#handle)" stroke-width="14" fill="none" stroke-linecap="round"/>
+ <path d="M76 106V76C76 8 166 12 166 84V116" stroke="white" opacity=".76" stroke-width="4" filter="url(#soft)" fill="none" stroke-linecap="round"/>
+ <use href="#lightning" transform="translate(5 9)" filter="url(#shadow)" opacity=".48" fill="#1537b7"/>
+ <use href="#lightning" transform="translate(3 4)" fill="#2339d8"/>
+ <use href="#lightning" fill="url(#bolt)" stroke="#75aaff" stroke-width="1"/>
+</g></svg>

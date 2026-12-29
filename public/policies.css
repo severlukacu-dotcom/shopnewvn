@@ -1,0 +1,169 @@
+.bar,
+.heading {
+  justify-content: space-between;
+}
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 40px 0 25px;
+  flex-wrap: wrap;
+}
+h1 {
+  margin: 7px 0 0;
+  font-size: clamp(25px, 4vw, 39px);
+  letter-spacing: -0.04em;
+}
+.heading small {
+  color: var(--accent);
+  font-weight: 600;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 265px minmax(0, 1fr);
+  gap: 30px;
+  align-items: start;
+  padding-bottom: 70px;
+}
+nav,
+section {
+  border-radius: 18px;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 24px;
+}
+nav {
+  display: grid;
+  position: sticky;
+  top: 22px;
+  margin: 0;
+  padding: 13px;
+  gap: 2px;
+}
+nav a {
+  padding: 13px;
+  justify-content: start;
+  font-size: 14px;
+  border-radius: 8px;
+}
+nav a:hover {
+  background: #eff3ff;
+}
+section {
+  font-size: 15px;
+  line-height: 1.8;
+  color: #42516e;
+  scroll-margin-top: 24px;
+  padding: 32px;
+  overflow-wrap: anywhere;
+}
+section + section {
+  margin-top: 18px;
+}
+section:target {
+  border-color: #aac1ff;
+}
+h2 {
+  color: #17213d;
+  font-size: 22px;
+  letter-spacing: -0.6px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  line-height: 1.4;
+}
+h2 svg {
+  color: var(--accent);
+  flex: none;
+  width: 25px;
+  height: 25px;
+}
+section p {
+  color: inherit;
+  line-height: inherit;
+}
+section > :last-child {
+  margin-bottom: 0;
+}
+section a {
+  display: inline;
+  color: #264dd5;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+dl {
+  display: grid;
+  grid-template-columns: 1fr 3fr;
+  background: #f4f7ff;
+  border-radius: 12px;
+  gap: 9px 18px;
+  padding: 18px;
+  font-size: 14px;
+}
+dd {
+  margin: 0;
+}
+dt {
+  font-weight: 600;
+}
+ul,
+ol {
+  padding-left: 19px;
+}
+li {
+  margin: 10px 0;
+}
+li::marker {
+  color: var(--accent);
+  font-weight: 700;
+}
+@media (max-width: 860px) {
+  .layout {
+    display: block;
+  }
+  nav {
+    position: static;
+    display: flex;
+    overflow: auto;
+    margin-bottom: 18px;
+  }
+  nav a {
+    white-space: nowrap;
+  }
+  section {
+    padding: 20px;
+    font-size: 14px;
+  }
+  .heading {
+    margin: 23px 0 18px;
+  }
+  h2 {
+    font-size: 19px;
+  }
+  dl {
+    display: block;
+  }
+  dd + dt {
+    margin-top: 9px;
+  }
+}
+@media print {
+  header,
+  nav,
+  #print {
+    display: none;
+  }
+  .layout {
+    display: block;
+  }
+  section {
+    border: 0;
+    padding: 0;
+  }
+  h2 {
+    break-after: avoid;
+  }
+  body {
+    background: white;
+  }
+}

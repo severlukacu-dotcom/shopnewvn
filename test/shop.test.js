@@ -8,9 +8,11 @@ const invite = require('../admin-setup')
 const createApp = require('../server')
 const { payosConfig } = require('../payments')
 
-const customer = { email: 'customer@example.org', password: 'long-test-password' }
-const topup = (amount = 200000) => ({ kind: 'topup', method: 'payos', amount, key: randomUUID() })
+const { version: terms } = require('../policy')
+const customer = { terms, email: 'customer@example.org', password: 'long-test-password' }
+const topup = (amount = 200000) => ({ terms, kind: 'topup', method: 'payos', amount, key: randomUUID() })
 const order = (method = 'wallet') => ({
+  terms,
   kind: 'order',
   method,
   cart: { 0: 1 },
@@ -721,4 +723,97 @@ test('concurrent checkouts receive distinct units and cannot overdraw the automa
   }
   assert.deepEqual(assigned.sort(), codes.sort())
   assert.equal((await item()).stock, 0)
+})
+
+test('registration, deposits and orders require the displayed terms and save the accepted version', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const visitor = browser()
+  const info = await visitor('shop')
+  assert.equal(info.terms, terms)
+  const registration = { ...customer, register: true, email: 'consent@example.org' }
+  for (const invalid of [undefined, true, 'old']) {
+    await visitor('auth', { ...registration, terms: invalid }, 400)
+    await user('payments', { ...topup(), terms: invalid }, 400)
+    await user('payments', { ...order('payos'), terms: invalid }, 400)
+  }
+  assert.equal(gateway.links.size, 0)
+  assert.equal((await db.rows('orders')).length, 0)
+  assert.equal((await db.rows('payments')).length, 0)
+  await visitor('auth', registration)
+  const registered = await db.one('users', { email: registration.email })
+  assert.equal(registered.terms, info.terms)
+  assert.ok(registered.accepted)
+  const payment = await visitor('payments', order('payos'))
+  const accepted = await db.one('payments', { code: payment.code })
+  assert.ok(accepted.accepted >= registered.accepted)
+  assert.equal((await visitor('orders'))[0].terms, info.terms)
+})
+test('public business information is opt-in, validated and independently protected from the admin account', async (t) => {
+  const { db, user, browser } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const visitor = browser()
+  const info = {
+    name: 'ProMart Test',
+    email: 'support@example.org',
+    phone: '0901234567',
+    address: 'Hà Nội',
+    hours: '9–17h',
+    registration: 'TEST-123',
+  }
+  assert.equal((await visitor('storefront')).email, '')
+  await user('admin/storefront', info, 401)
+  await admin('admin/storefront', { ...info, email: 'invalid' }, 400)
+  await admin('admin/storefront', { ...info, phone: 'bad phone' }, 400)
+  await admin('admin/storefront', { ...info, name: 'a'.repeat(161) }, 400)
+  await admin('admin/storefront', { ...info, password: 'not public', extra: 'private' })
+  assert.deepEqual(await visitor('storefront'), info)
+  assert.deepEqual((await admin('admin/dashboard')).storefront, info)
+  await user('payments', order('payos'))
+  await admin('admin/storefront', { ...info, phone: '' })
+  assert.deepEqual((await user('orders'))[0].seller, info)
+  assert.equal((await visitor('storefront')).phone, '')
+})
+test('customer support conversations are scoped to the owner and staff, with server-assigned roles', async (t) => {
+  const { user, browser, db } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const other = browser()
+  await other('auth', { ...customer, email: 'guest@example.org', register: true })
+  const { orderId } = await user('payments', order('payos'))
+  const path = 'orders/' + orderId + '/support'
+  const body = { text: ' Please check my order ', author: 'shop', email: 'guest@example.org' }
+  await browser()(path, body, 401)
+  await user('admin/' + path, body, 401)
+  await other(path, body, 404)
+  for (const text of [' ', null, 'a'.repeat(1201)]) await user(path, { text }, 400)
+  await user(path, body, 201)
+  const [received] = (await admin('admin/dashboard')).orders
+  assert.equal(received.messages[0].author, 'buyer')
+  assert.equal(received.messages[0].text, body.text.trim())
+  await admin('admin/' + path, { text: 'Checking', author: 'buyer' }, 201)
+  const [o] = await user('orders')
+  assert.deepEqual(
+    o.messages.map((m) => m.author),
+    ['buyer', 'shop'],
+  )
+  assert.equal(o.messages[1].text, 'Checking')
+  assert.equal(o.status, 'pending')
+  assert.deepEqual(await other('orders'), [])
+  assert.ok(!JSON.stringify(await other('shop')).includes('Checking'))
+})
+test('buyers review license and lead time changes, and completed quotes keep their original terms', async (t) => {
+  const { db, user, browser } = await shop(t)
+  const { item, save } = await manage(browser, db)
+  const conditions = { license: 'Một thiết bị', lead: 'Trong ngày', months: 1 }
+  await save(await item(), { license: 'x'.repeat(801) }, 400)
+  await save(await item(), conditions)
+  const product = (await user('shop')).products[0]
+  assert.equal(product.license, conditions.license)
+  assert.equal(product.lead, conditions.lead)
+  const intent = { ...order('payos'), conditions: { 0: conditions } }
+  await user('payments', { ...intent, conditions: { 0: { ...conditions, lead: 'Khác' } } }, 409)
+  await user('payments', intent)
+  await save(await item(), { license: 'Hai thiết bị' })
+  const purchase = (await user('orders'))[0].items[0]
+  assert.equal(purchase.license, conditions.license)
+  assert.equal(purchase.lead, conditions.lead)
 })

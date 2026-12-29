@@ -2,10 +2,11 @@
 <html lang="vi">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
     <title>ProMart – Cửa hàng tài khoản Premium</title>
     <link rel="icon" href="/logo.svg" />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/store.css" />
     <script defer src="/lucide.js"></script>
     <script defer src="/common.js"></script>
     <script defer src="/app.js"></script>
@@ -16,26 +17,27 @@
     </aside>
     <header>
       <div class="wrap bar">
-        <a class="brand" href="/"
-          ><span><i data-lucide="shopping-bag"></i><b>ϟ</b></span
-          >Pro<em>Mart</em></a
-        >
+        <a class="brand" href="/"><img src="/logo.svg" alt="" />Pro<em>Mart</em></a>
         <label class="search"
           ><i data-lucide="search"></i
           ><input
             type="search"
             id="query"
             aria-label="Tìm sản phẩm"
-            placeholder="Tìm kiếm tài khoản, sản phẩm..."
-        /></label>
-        <button data-do="wallet" aria-label="Ví của tôi">
-          <i data-lucide="wallet"></i><span>Ví của tôi</span>
-        </button>
+            placeholder="Tìm tên sản phẩm, danh mục..."
+            autocomplete="off"
+          /><kbd>/</kbd></label
+        >
+        <div class="wallet">
+          <button data-do="wallet" aria-label="Ví của tôi">
+            <i data-lucide="wallet"></i><span>Ví của tôi<strong id="balance" hidden></strong></span></button
+          ><button data-do="visibility" aria-label="Ẩn hoặc hiện số dư" id="eye" hidden></button>
+        </div>
         <button data-do="orders" aria-label="Đơn hàng">
           <i data-lucide="package"></i><span>Đơn hàng</span>
         </button>
         <button data-do="cart" class="bag" aria-label="Giỏ hàng">
-          <i data-lucide="shopping-cart"></i><span>Giỏ hàng</span><small id="count">0</small>
+          <i data-lucide="shopping-cart"></i><small id="count">0</small>
         </button>
         <button class="primary" data-do="account" aria-label="Tài khoản">
           <i data-lucide="user-round"></i><span id="username">Đăng nhập</span>
@@ -43,75 +45,113 @@
       </div>
     </header>
     <main class="wrap">
-      <div class="intro">
-        <section class="hero">
-          <div class="copy">
-            <b class="tag"><i data-lucide="sparkles"></i> ƯU ĐÃI ĐẶC BIỆT</b>
-            <h1>Tài khoản Premium<br /><em>Giá tốt mỗi ngày</em></h1>
-            <button class="primary" data-do="browse">Khám phá ngay <i data-lucide="arrow-right"></i></button>
+      <section class="hero">
+        <div class="copy">
+          <h1>Thế giới tài khoản<br /><em>Premium</em></h1>
+          <p>Công cụ AI, thiết kế và giải trí trong một cửa hàng.</p>
+          <div class="ctas">
+            <button data-do="browse">Khám phá ngay<i data-lucide="arrow-right"></i></button
+            ><button data-do="help"><i data-lucide="circle-play"></i>Hướng dẫn mua</button>
           </div>
-          <div class="art" aria-hidden="true">
-            <div class="platform"></div>
-            <div class="tile gpt"><s style="--icon: url(/icons/openai.svg)"></s></div>
-            <div class="tile yt"><b></b></div>
-            <div class="tile cv"><s style="--icon: url(/icons/canva.svg)"></s></div>
-            <div class="tile lr">Lr</div>
-            <div class="tile sp"><s style="--icon: url(/icons/spotify.svg)"></s></div>
-            <strong>✦</strong><strong>✦</strong><strong>✦</strong>
-          </div>
-        </section>
-        <section class="wallet-card">
-          <div class="row">
-            <b><i data-lucide="wallet"></i> Ví ProMart</b><i data-lucide="nfc"></i>
-          </div>
-          <div class="funds">
-            <span
-              >Số dư khả dụng
-              <button data-do="visibility" aria-label="Ẩn hoặc hiện số dư" id="eye">
-                <i data-lucide="eye"></i></button
-            ></span>
-            <strong id="balance">••• ••• đ</strong>
-          </div>
-          <div class="wallet-actions">
-            <button data-do="topup"><i data-lucide="circle-plus"></i>Nạp tiền</button>
-            <button data-do="wallet"><i data-lucide="history"></i>Lịch sử</button>
-          </div>
-        </section>
-      </div>
+        </div>
+        <div class="scene" aria-hidden="true">
+          <div class="orbital"></div>
+          <img class="hero-bag" src="/shopping.svg" alt="" />
+          <div class="tile tile-gpt"><s style="--icon: url(/icons/openai.svg)"></s></div>
+          <div class="tile tile-yt"><s style="--icon: url(/icons/youtube.svg)"></s></div>
+          <div class="tile tile-cv"><s style="--icon: url(/icons/canva.svg)"></s></div>
+          <div class="tile tile-sp"><s style="--icon: url(/icons/spotify.svg)"></s></div>
+          <div class="tile tile-lr">Lr</div>
+          <b>✦</b><b>✦</b><b>✦</b><b>✦</b>
+        </div>
+      </section>
       <section id="catalog">
-        <div class="row">
-          <h2>Sản phẩm nổi bật</h2>
-          <label class="sorting"
-            ><i data-lucide="arrow-down-up"></i>
-            <select id="sort" aria-label="Sắp xếp">
-              <option value="0">Phổ biến nhất</option>
-              <option value="1">Giá thấp đến cao</option>
-              <option value="-1">Giá cao đến thấp</option>
-            </select></label
-          >
+        <div class="row catalog-head">
+          <h2>Khám phá sản phẩm</h2>
+          <div class="catalog-tools">
+            <button class="outline" id="filterButton" aria-expanded="false" aria-controls="options">
+              <i data-lucide="sliders-horizontal"></i>Bộ lọc<span id="filterCount" hidden></span>
+            </button>
+            <label class="sorting"
+              ><i data-lucide="arrow-down-up"></i
+              ><select id="sort" aria-label="Sắp xếp">
+                <option value="0">Mặc định</option>
+                <option value="stock">Còn hàng trước</option>
+                <option value="1">Giá thấp đến cao</option>
+                <option value="-1">Giá cao đến thấp</option>
+                <option value="months">Thời hạn dài nhất</option>
+              </select></label
+            >
+          </div>
         </div>
         <nav id="filters" aria-label="Danh mục sản phẩm"></nav>
-        <div id="grid"></div>
+        <div id="options" hidden>
+          <label
+            >Khoảng giá<select id="budget">
+              <option value="">Mọi mức giá</option>
+              <option value="low">Dưới 50.000đ</option>
+              <option value="mid">50.000đ – 100.000đ</option>
+              <option value="high">Trên 100.000đ</option>
+            </select></label
+          >
+          <label
+            >Cách giao<select id="mode">
+              <option value="">Tất cả cách giao</option>
+              <option value="auto">Giao tự động</option>
+              <option value="manual">Nâng cấp theo email</option>
+            </select></label
+          >
+          <label
+            >Thời hạn<select id="duration">
+              <option value="">Tất cả thời hạn</option>
+            </select></label
+          >
+          <label class="check"><input type="checkbox" id="stockOnly" />Chỉ còn hàng</label>
+          <button data-do="reset"><i data-lucide="rotate-ccw"></i>Đặt lại</button>
+        </div>
+        <div id="found" role="status" hidden></div>
+        <div id="grid" aria-live="polite"><div class="empty">Đang tải sản phẩm…</div></div>
       </section>
-      <section class="benefits">
-        <button data-do="help">
-          <i data-lucide="qr-code"></i><span>Chuyển khoản<small>Quét VietQR qua payOS</small></span>
-        </button>
+      <section class="recent" hidden>
+        <div class="row">
+          <h2>Đã xem gần đây</h2>
+          <button id="clearRecent">Xóa lịch sử</button>
+        </div>
+        <div id="recentItems"></div>
+      </section>
+      <section class="shortcuts">
         <button data-do="topup">
-          <i data-lucide="zap"></i><span>Mua nhanh<small>Thanh toán bằng ví</small></span>
+          <i data-lucide="wallet"></i><span>Nạp tiền vào ví<small>Thanh toán nhanh bằng số dư</small></span>
         </button>
         <button data-do="orders">
-          <i data-lucide="package-check"></i><span>Đơn hàng<small>Theo dõi trạng thái</small></span>
+          <i data-lucide="messages-square"></i
+          ><span>Hỗ trợ đơn hàng<small>Gửi yêu cầu và xem phản hồi</small></span>
         </button>
-        <button data-do="help">
-          <i data-lucide="circle-help"></i><span>Hỗ trợ<small>Hướng dẫn mua hàng</small></span>
-        </button>
+        <a href="/chinh-sach#ban-quyen"
+          ><i data-lucide="shield-check"></i
+          ><span>Quyền sử dụng<small>Xem điều kiện cấp phép</small></span></a
+        >
       </section>
-      <footer>
-        <span>© ProMart</span><button data-do="help">Hướng dẫn mua hàng</button
-        ><a href="/admin"><i data-lucide="shield-user"></i> Quản trị</a>
-      </footer>
     </main>
+    <footer>
+      <div class="wrap footer-grid">
+        <div>
+          <a class="brand" href="/"><img src="/logo.svg" alt="" />Pro<em>Mart</em></a
+          ><small id="sellerInfo"></small><a href="/chinh-sach#lien-he">Thông tin người bán</a>
+        </div>
+        <div>
+          <b>Hỗ trợ khách hàng</b><button data-do="help">Hướng dẫn mua hàng</button
+          ><button data-do="orders">Đơn hàng của tôi</button
+          ><a href="/chinh-sach#doi-tra">Đổi trả, hoàn tiền và khiếu nại</a>
+        </div>
+        <div>
+          <b>Chính sách &amp; điều khoản</b><a href="/chinh-sach">Điều khoản giao dịch</a
+          ><a href="/chinh-sach#ban-quyen">Bản quyền và cấp phép</a
+          ><a href="/chinh-sach#bao-mat">Bảo vệ dữ liệu cá nhân</a
+          ><a href="/chinh-sach#phap-luat">Căn cứ pháp luật Việt Nam</a>
+        </div>
+      </div>
+    </footer>
     <dialog id="modal" aria-labelledby="modalTitle"></dialog>
     <div id="toast" role="status" hidden></div>
   </body>

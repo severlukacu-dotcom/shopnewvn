@@ -47,6 +47,14 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     ) STRICT;
     CREATE INDEX IF NOT EXISTS delivery_stock ON delivery_units(product,state);
     CREATE INDEX IF NOT EXISTS delivery_orders ON delivery_units(order_id,state);
+    CREATE TABLE IF NOT EXISTS storefront(
+      id INTEGER PRIMARY KEY CHECK(id=1), name TEXT, registration TEXT, address TEXT, email TEXT, phone TEXT, hours TEXT
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS support_messages(
+      id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders, email TEXT NOT NULL,
+      author TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS support_buyer ON support_messages(email,created);
     CREATE TABLE IF NOT EXISTS payos_settings(
       id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL, updated INTEGER NOT NULL
     ) STRICT;
@@ -74,6 +82,23 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
       .some((c) => c.name === 'delivery')
   )
     db.exec("ALTER TABLE products ADD COLUMN delivery TEXT NOT NULL DEFAULT 'manual'")
+  for (const [table, column, type] of [
+    ['products', 'license', 'TEXT'],
+    ['products', 'lead', 'TEXT'],
+    ['orders', 'seller', 'TEXT'],
+    ['users', 'terms', 'TEXT'],
+    ['users', 'accepted', 'INTEGER'],
+    ['payments', 'terms', 'TEXT'],
+    ['payments', 'accepted', 'INTEGER'],
+  ]) {
+    if (
+      !db
+        .prepare('PRAGMA table_info(' + table + ')')
+        .all()
+        .some((c) => c.name === column)
+    )
+      db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + type)
+  }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS managed_admin ON admins(managed) WHERE managed=1')
   return db
 }

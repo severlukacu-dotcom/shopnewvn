@@ -2,7 +2,13 @@ const root = $('#admin')
 let data
 let tab = 'products'
 let register = false
-const tabs = { products: 'Sản phẩm', orders: 'Đơn hàng', transactions: 'Giao dịch', customers: 'Khách hàng' }
+const tabs = {
+  products: 'Sản phẩm',
+  orders: 'Đơn hàng',
+  transactions: 'Giao dịch',
+  customers: 'Khách hàng',
+  support: 'Hỗ trợ',
+}
 function auth() {
   data = null
   $('#logout').hidden = true
@@ -26,6 +32,85 @@ function auth() {
   paint()
   bindAuth(register, true, dashboard)
 }
+let search = ''
+let selection = ''
+let page = 0
+const pageSize = 12
+const awaiting = (o) => o.messages.at(-1)?.author === 'buyer'
+const pending = (o) => o.status === 'paid' && o.state === 'Đã thanh toán'
+const inventory = (p) => (!p.active ? 'Đã ẩn' : p.locked ? 'Đã khóa' : !p.stock ? 'Hết hàng' : 'Đang bán')
+const groups = {
+  products: {
+    'Đang bán': (r) => inventory(r) === 'Đang bán',
+    'Sắp hết (1–3)': (r) => inventory(r) === 'Đang bán' && r.stock <= 3,
+    'Hết hàng': (r) => inventory(r) === 'Hết hàng',
+    'Đã khóa': (r) => r.locked,
+    'Đã ẩn': (r) => !r.active,
+    'Thiếu điều kiện': (r) => !r.license || (!r.lead && r.delivery !== 'auto'),
+  },
+  orders: {
+    'Chờ giao': pending,
+    'Chờ thanh toán': (r) => r.status === 'pending',
+    'Hoàn tất': (r) => r.state === 'Hoàn tất',
+    'Cần đối soát': (r) => r.status === 'review',
+    'Đã hủy hoặc hết hạn': (r) => ['expired', 'cancelled', 'failed'].includes(r.status),
+  },
+  transactions: {
+    'Đã thanh toán': (r) => r.status === 'paid',
+    'Chờ thanh toán': (r) => r.status === 'pending',
+    'Cần đối soát': (r) => r.status === 'review',
+    'Nạp ví': (r) => !r.orderId,
+    'Mua hàng': (r) => r.orderId,
+  },
+  customers: { 'Có số dư': (r) => r.balance > 0, 'Số dư 0đ': (r) => r.balance === 0 },
+  support: { 'Chờ trả lời': awaiting, 'Đã trả lời': (r) => !awaiting(r) },
+}
+function selectTab(name, filter = '') {
+  tab = name
+  const activeTab = root.querySelector('[data-tab="' + name + '"]')
+  activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  search = $('#find').value = ''
+  selection = filter
+  page = 0
+  table()
+}
+function exportReport(rows) {
+  // Summary data only. Do not export buyer emails, messages, or delivery codes.
+  const summaries = {
+    products: ['Tên sản phẩm', 'Danh mục', 'Giá (VND)', 'Tháng', 'Có sẵn', 'Đang giữ', 'Trạng thái'],
+    orders: ['Đơn hàng', 'Ngày tạo', 'Sản phẩm', 'Tổng (VND)', 'Trạng thái'],
+    transactions: ['Mã giao dịch', 'Ngày tạo', 'Loại', 'Phương thức', 'Số tiền (VND)', 'Trạng thái'],
+  }
+  const values = rows.map((r) =>
+    tab === 'products'
+      ? [r.name, r.category, r.price, r.months, r.stock, r.reserved, inventory(r)]
+      : tab === 'orders'
+        ? [
+            r.code || r.id,
+            dateText(r.created),
+            r.items.map((i) => i.name + ' × ' + i.q).join(', '),
+            r.total,
+            r.state,
+          ]
+        : [
+            r.code,
+            dateText(r.created),
+            r.orderId ? 'Mua hàng' : 'Nạp ví',
+            r.method,
+            r.amount,
+            states[r.status],
+          ],
+  )
+  function cell(value) {
+    const s = String(value).replace(/[\r\n\t]+/g, ' ')
+    return '"' + (/^\s*[=+@-]/.test(s) ? "'" : '') + s.replaceAll('"', '""') + '"'
+  }
+  downloadFile(
+    'ProMart-' + tab + '.csv',
+    [summaries[tab], ...values].map((line) => line.map(cell).join(',')).join('\r\n'),
+    'text/csv',
+  )
+}
 async function dashboard() {
   try {
     data = await api('admin/dashboard')
@@ -34,71 +119,147 @@ async function dashboard() {
     throw err
   }
   $('#logout').hidden = false
-  const sum = (rows) => rows.reduce((total, r) => total + r.amount, 0)
+  data.support = data.orders
+    .filter((o) => o.messages.length)
+    .sort((a, b) => b.messages.at(-1).created - a.messages.at(-1).created)
+  const waiting = data.support.filter(awaiting).length
   const paid = data.transactions.filter((p) => p.status === 'paid')
+  const revenue = paid.filter((p) => p.orderId).reduce((n, p) => n + p.amount, 0)
   const metrics = [
-    ['Doanh thu đơn hàng', money(sum(paid.filter((p) => p.orderId))), 'chart-no-axes-combined'],
+    ['Doanh thu đơn hàng', money(revenue), 'chart-no-axes-combined', 'orders', ''],
+    ['Đơn chờ giao', data.orders.filter(pending).length, 'package', 'orders', 'Chờ giao'],
     [
-      'Đơn chờ giao',
-      data.orders.filter((o) => o.status === 'paid' && o.state === 'Đã thanh toán').length,
-      'package',
+      'Sản phẩm hết hàng',
+      data.products.filter(groups.products['Hết hàng']).length,
+      'package-x',
+      'products',
+      'Hết hàng',
     ],
-    ['Tổng nạp ví', money(sum(paid.filter((p) => !p.orderId))), 'wallet'],
-    ['Khách hàng', data.customers.length, 'users'],
+    ['Hỗ trợ chờ trả lời', waiting, 'messages-square', 'support', 'Chờ trả lời'],
   ]
+  const icons = {
+    products: 'box',
+    orders: 'shopping-bag',
+    transactions: 'arrow-left-right',
+    customers: 'users',
+    support: 'messages-square',
+  }
+  const incomplete = ['name', 'phone', 'email', 'address', 'registration'].some((k) => !data.storefront[k])
+  const config = data.settings
   root.innerHTML = `
-    <div class="row page-heading"><div><h2>Tổng quan cửa hàng</h2><small>${escapeText(data.email)}</small></div><button class="outline" id="refresh">${icon('refresh-cw')} Làm mới</button></div>
-    <div class="metrics">${metrics.map(([name, n, i]) => `<div>${icon(i)}<span>${name}</span><b>${n}</b></div>`).join('')}</div>
-    <div class="gateway">${icon('landmark')}<div><b>${escapeText(data.settings.storage)} · payOS · ${data.settings.demo ? 'Bản thử miễn phí' : data.settings.missing?.length ? 'Thiếu khóa trên máy chủ' : data.payos ? 'Đang bật' : data.settings.hasKeys ? 'Đang tắt' : 'Chưa cấu hình'}</b>
-    <small>${data.settings.demo ? 'Không nhận tiền thật. Các thay đổi có thể mất khi máy chủ khởi động lại.' : data.settings.webhook ? 'Webhook · ' + escapeText(data.settings.webhook) : 'Thiết lập kênh chuyển khoản và nạp ví.'}</small></div>
+    <div class="row page-heading"><div><h2>Tổng quan cửa hàng</h2><small>${escapeText(data.email)}</small></div>
+    <div class="row-actions"><button class="outline" id="profile">${icon('store')} Thông tin người bán</button><button class="outline" id="refresh">${icon('refresh-cw')} Làm mới</button></div></div>
+    <div class="metrics">${metrics.map(([label, value, i, name, filter]) => `<button data-target="${name}" data-filter="${filter}">${icon(i)}<span>${label}</span><b>${value}</b>${icon('arrow-up-right')}</button>`).join('')}</div>
+    <div class="gateway">${icon('landmark')}<div><b>${escapeText(config.storage)} · payOS · ${config.demo ? 'Bản thử miễn phí' : config.missing?.length ? 'Thiếu khóa trên máy chủ' : data.payos ? 'Đang bật' : config.hasKeys ? 'Đang tắt' : 'Chưa cấu hình'}</b>
+    <small>${config.demo ? 'Không nhận tiền thật.' : config.webhook ? 'Webhook · ' + escapeText(config.webhook) : 'Thiết lập kênh chuyển khoản và nạp ví.'}</small></div>
     <button class="outline" id="config">${icon('settings-2')} Cấu hình API</button></div>
+    ${incomplete ? `<button id="incomplete">${icon('circle-alert')}Bổ sung thông tin người bán công khai cho trang chính sách ${icon('chevron-right')}</button>` : ''}
     <div class="panel">
-      <div class="row tools"><nav>${Object.entries(tabs)
-        .map(([name, label]) => `<button data-tab="${name}">${label}</button>`)
-        .join('')}</nav>
-      <button class="primary" id="newProduct" hidden>${icon('plus')} Thêm sản phẩm</button>
-      <label class="search">${icon('search')}<input id="find" type="search" aria-label="Tìm kiếm" placeholder="Tìm theo mã hoặc email"></label></div>
-      <div id="records"></div>
+    <nav aria-label="Quản lý cửa hàng">${Object.entries(tabs)
+      .map(
+        ([key, label]) =>
+          `<button data-tab="${key}">${icon(icons[key])}${label}${key === 'support' && waiting ? `<b>${waiting}</b>` : ''}</button>`,
+      )
+      .join('')}</nav>
+    <div class="row tools">
+    <label class="search">${icon('search')}<input id="find" aria-label="Tìm kiếm" type="search" value="${escapeText(search)}"></label>
+    <select id="segment" aria-label="Lọc danh sách"></select>
+    <button id="export" class="outline">${icon('download')}Xuất CSV</button>
+    <button class="primary" id="newProduct" hidden>${icon('plus')} Thêm sản phẩm</button>
+    </div>
+    <div id="records"></div><div class="row pagination"><small id="total"></small>
+    <div class="row-actions"><button class="outline" id="prev" aria-label="Trang trước">${icon('chevron-left')}</button><span id="index"></span><button class="outline" id="next" aria-label="Trang sau">${icon('chevron-right')}</button></div></div>
     </div>`
   $('#refresh').onclick = dashboard
+  $('#profile').onclick = editSeller
+  if (incomplete) $('#incomplete').onclick = editSeller
   $('#newProduct').onclick = () => editProduct()
   $('#config').onclick = editGateway
-  $('#find').oninput = table
-  for (const b of root.querySelectorAll('[data-tab]'))
+  $('#find').oninput = (e) => {
+    page = 0
+    search = e.target.value
+    table()
+  }
+  $('#segment').onchange = (e) => {
+    page = 0
+    selection = e.target.value
+    table()
+  }
+  $('#prev').onclick = () => {
+    page--
+    table()
+  }
+  $('#next').onclick = () => {
+    page++
+    table()
+  }
+  for (const b of root.querySelectorAll('[data-tab]')) b.onclick = () => selectTab(b.dataset.tab)
+  for (const b of root.querySelectorAll('[data-target]'))
     b.onclick = () => {
-      tab = b.dataset.tab
-      $('#find').value = ''
-      table()
+      selectTab(b.dataset.target, b.dataset.filter)
+      $('.panel').scrollIntoView({ block: 'nearest' })
     }
   table()
-  paint()
 }
 function table() {
-  for (const b of root.querySelectorAll('[data-tab]')) b.classList.toggle('current', b.dataset.tab === tab)
+  for (const b of root.querySelectorAll('[data-tab]')) {
+    b.classList.toggle('current', b.dataset.tab === tab)
+    b.setAttribute('aria-pressed', String(b.dataset.tab === tab))
+  }
   $('#newProduct').hidden = tab !== 'products'
   $('#find').placeholder = tab === 'products' ? 'Tìm tên hoặc danh mục' : 'Tìm theo mã hoặc email'
-  const filter = $('#find').value.trim().toLowerCase()
+  const filter = normalizeSearch(search)
   const fields = {
     products: ['Sản phẩm', 'Danh mục', 'Giá bán', 'Có sẵn', 'Trạng thái', 'Thao tác'],
     orders: ['Đơn hàng', 'Sản phẩm', 'Tổng tiền', 'Trạng thái', 'Thao tác'],
     transactions: ['Giao dịch', 'Loại', 'Số tiền', 'Trạng thái', 'Thao tác'],
     customers: ['Email', 'Số dư ví'],
+    support: ['Đơn hàng', 'Tin nhắn mới nhất', 'Trạng thái', 'Thao tác'],
   }[tab]
-  const rows = data[tab].filter((r) =>
-    [
-      r.email,
-      r.code,
-      r.id,
-      r.state,
-      states[r.status],
-      r.name,
-      r.category,
-      r.items?.flatMap((i) => i.recipients || []).join(' '),
-    ]
-      .join(' ')
-      .toLowerCase()
-      .includes(filter),
+  const filters = groups[tab]
+  $('#segment').innerHTML =
+    '<option value="">Tất cả (' +
+    data[tab].length +
+    ')</option>' +
+    Object.keys(filters)
+      .map((key) => `<option value="${key}">${key} (${data[tab].filter(filters[key]).length})</option>`)
+      .join('')
+  $('#segment').value = selection
+  const matching = data[tab].filter(
+    (r) =>
+      (!selection || filters[selection](r)) &&
+      normalizeSearch(
+        [
+          r.email,
+          r.code,
+          r.id,
+          r.state,
+          states[r.status],
+          r.name,
+          r.category,
+          r.items?.map((p) => p.name).join(' '),
+          r.items?.flatMap((p) => p.recipients || []).join(' '),
+        ].join(' '),
+      ).includes(filter),
   )
+  const pages = Math.max(1, Math.ceil(matching.length / pageSize))
+  page = Math.max(0, Math.min(page, pages - 1))
+  $('#prev').disabled = page === 0
+  $('#next').disabled = page === pages - 1
+  $('#index').textContent = page + 1 + ' / ' + pages
+  $('#total').textContent =
+    matching.length +
+    ' kết quả' +
+    (tab === 'customers'
+      ? ' · Tổng số dư ' + money(matching.reduce((n, c) => n + c.balance, 0))
+      : tab === 'transactions'
+        ? ' · Tổng nạp ví thành công ' +
+          money(matching.filter((p) => !p.orderId && p.status === 'paid').reduce((n, p) => n + p.amount, 0))
+        : '')
+  $('#export').hidden = ['support', 'customers'].includes(tab)
+  $('#export').disabled = !matching.length
+  $('#export').onclick = () => exportReport(matching)
+  const rows = matching.slice(page * pageSize, (page + 1) * pageSize)
   const cells = rows.map((r) => {
     if (tab === 'products')
       return [
@@ -119,6 +280,15 @@ function table() {
     const email = escapeText(r.email)
     if (tab === 'customers') return [email, money(r.balance)]
     const details = `<b>#${r.code || r.id.slice(0, 8)}</b><small>${email}</small><small>${dateText(r.created)}</small>`
+    if (tab === 'support') {
+      const last = r.messages.at(-1)
+      return [
+        details,
+        `<span class="excerpt">${escapeText(last.text)}</span><small>${dateText(last.created)}</small>`,
+        awaiting(r) ? badge('pending', 'Chờ trả lời') : badge('paid', 'Đã trả lời'),
+        `<button class="outline" data-reply="${r.id}">${icon('reply')} Trả lời</button>`,
+      ]
+    }
     const method = r.method === 'payos' ? 'payOS' : r.method === 'wallet' ? 'Ví ProMart' : 'Thử nghiệm'
     const check = ['pending', 'review'].includes(r.status)
       ? `<button class="outline" data-check="${r.code}">Đối soát</button>`
@@ -152,6 +322,8 @@ function table() {
   paint()
 }
 root.addEventListener('click', async (e) => {
+  const thread = e.target.closest('[data-reply]')
+  if (thread) return reply(data.support.find((o) => o.id === thread.dataset.reply))
   const edit = e.target.closest('[data-product]')
   if (edit) return editProduct(data.products.find((p) => p.id === Number(edit.dataset.product)))
   const lock = e.target.closest('[data-lock]')
@@ -191,10 +363,15 @@ $('#logout').onclick = async () => {
   await api('admin/logout', {})
   register = false
   tab = 'products'
+  search = selection = ''
+  page = 0
   auth()
 }
 const editor = $('#editor')
 editor.onclose = () => {
+  if (editor.open) return
+  const toast = $('#toast')
+  if (toast) document.body.append(toast)
   editor.replaceChildren()
 }
 function edit(title, content, label, submit) {
@@ -240,6 +417,41 @@ function edit(title, content, label, submit) {
   editor.showModal()
   editor.scrollTop = 0
 }
+function editSeller() {
+  const field = (key, label, max, type = 'text') =>
+    `<label>${label}<input type="${type}" name="${key}" maxlength="${max}" value="${escapeText(data.storefront[key])}"></label>`
+  edit(
+    'Thông tin người bán',
+    `
+    <div class="hint">Thông tin này sẽ công khai ở chân trang và <a class="legal-link" href="/chinh-sach" target="_blank" rel="noopener">trang chính sách</a>. Chỉ nhập thông tin kinh doanh dùng để công bố.</div>
+    ${field('name', 'Tên pháp lý của người bán', 160)}
+    ${field('registration', 'Số đăng ký kinh doanh hoặc mã số thuế', 140)}
+    ${field('address', 'Địa chỉ liên hệ', 250)}
+    ${field('phone', 'Điện thoại', 25, 'tel')}
+    ${field('email', 'Email hỗ trợ', 254, 'email')}
+    ${field('hours', 'Giờ hỗ trợ', 100)}
+    <small>Đối chiếu hồ sơ, kiểm tra quyền phân phối và hoàn thành nghĩa vụ thông báo thương mại điện tử trước khi bán. Lưu thông tin tại đây không thay thế thủ tục với cơ quan có thẩm quyền.</small>`,
+    'Lưu và công khai',
+    async (values) => {
+      await api('admin/storefront', values)
+      return 'Đã cập nhật thông tin người bán.'
+    },
+  )
+}
+function reply(order) {
+  edit(
+    'Hỗ trợ đơn #' + escapeText(order.code || order.id.slice(0, 8)),
+    `<small class="break">${escapeText(order.email)} · ${escapeText(order.state)}</small>
+    ${chatHistory(order, 'shop')}`,
+    'Gửi phản hồi',
+    async ({ text }) => {
+      await api('admin/orders/' + order.id + '/support', { text })
+      return 'Đã gửi trả lời vào đơn hàng.'
+    },
+  )
+  const messages = $('.thread')
+  messages.scrollTop = messages.scrollHeight
+}
 function editProduct(p) {
   const option = (value, text, current) =>
     `<option value="${escapeText(value)}" ${current === value ? 'selected' : ''}>${escapeText(text)}</option>`
@@ -274,6 +486,9 @@ function editProduct(p) {
       <label class="switch"><input type="checkbox" name="locked" ${p?.locked ? 'checked' : ''}>Khóa mua hàng</label>
     </div>
     <label>Mô tả<textarea name="desc" required maxlength="1000" rows="3" placeholder="Quyền lợi và điều kiện sử dụng">${escapeText(p?.desc || '')}</textarea></label>
+    <label>Điều kiện cấp phép và sử dụng<textarea name="license" rows="3" maxlength="800" placeholder="Nguồn cấp, đối tượng, khu vực, giới hạn thiết bị và hướng dẫn kích hoạt">${escapeText(p?.license || '')}</textarea></label>
+    <label id="leadLabel">Thời gian nâng cấp dự kiến<input name="lead" maxlength="100" value="${escapeText(p?.lead || '')}" placeholder="Nhập thời gian bạn có thể thực hiện"></label>
+    <div class="hint">Chỉ bán sản phẩm có quyền phân phối. Không đưa mã kích hoạt hoặc mật khẩu vào các trường công khai. <a class="legal-link" target="_blank" rel="noopener" href="/chinh-sach#ban-quyen">Xem điều khoản bản quyền</a></div>
     <small>Để trống giá gốc nếu không giảm giá. Các đơn đã tạo giữ nguyên giá khi đặt.</small>`,
     p ? 'Lưu thay đổi' : 'Thêm sản phẩm',
     async (f) => {
@@ -303,6 +518,7 @@ function editProduct(p) {
     const auto = delivery.value === 'auto'
     $('#manualStock').hidden = $('#manualHint').hidden = $('#manualNote').hidden = auto
     $('#automaticStock').hidden = !auto
+    $('#leadLabel').hidden = auto
     units.disabled = !auto
     stock.disabled = auto
     updateBatch()

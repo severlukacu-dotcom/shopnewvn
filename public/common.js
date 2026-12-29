@@ -49,7 +49,9 @@ async function api(path, data) {
 }
 let toastTimer
 function notify(message) {
-  const box = $('#toast')
+  const box = $('#toast') || document.createElement('div')
+  box.id = 'toast'
+  box.setAttribute('role', 'status')
   const modal = $('dialog[open]')
   ;(modal || document.body).append(box)
   box.textContent = message
@@ -73,11 +75,12 @@ function authForm(register, admin = false) {
     <label>Email<input required type="email" name="email" maxlength="254" autocomplete="username" placeholder="ban@example.com"></label>
     <label>Mật khẩu<div class="password"><input required type="password" name="password" minlength="${min}" maxlength="128" placeholder="Tối thiểu ${min} ký tự" autocomplete="${register ? 'new' : 'current'}-password"><button type="button" data-do="reveal" aria-label="Hiện hoặc ẩn mật khẩu">${icon('eye')}</button></div></label>
     ${register ? '<label>Nhập lại mật khẩu<input type="password" name="repeat" required autocomplete="new-password" placeholder="Xác nhận mật khẩu"></label>' : ''}
+    ${register && !admin ? agreementBox('điều khoản sử dụng') : ''}
     <small role="alert" class="error"></small>
     <button class="primary">${register ? 'Tạo tài khoản' : 'Đăng nhập'} ${icon('arrow-right')}</button>
   </form>`
 }
-function bindAuth(register, admin, success) {
+function bindAuth(register, admin, success, terms) {
   const form = $('#authForm')
   const toggle = form.querySelector('[data-do=reveal]')
   const pwd = form.elements.password
@@ -98,7 +101,13 @@ function bindAuth(register, admin, success) {
     button.disabled = true
     error.textContent = ''
     try {
-      await api(admin ? 'admin/auth' : 'auth', { email, password, register, invite })
+      await api(admin ? 'admin/auth' : 'auth', {
+        email,
+        password,
+        register,
+        invite,
+        terms: form.elements.agree?.checked ? terms : undefined,
+      })
       await success()
     } catch (err) {
       error.textContent = err.status ? err.message : 'Không kết nối được. Hãy thử lại.'
@@ -106,4 +115,30 @@ function bindAuth(register, admin, success) {
       button.disabled = false
     }
   }
+}
+
+function normalizeSearch(text) {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replaceAll('đ', 'd')
+    .trim()
+}
+function agreementBox(title = 'điều khoản giao dịch') {
+  return `<label class="agree"><input type="checkbox" name="agree" required>
+    <span>Tôi đồng ý với <a target="_blank" rel="noopener" href="/chinh-sach">${title}</a> và
+    <a target="_blank" rel="noopener" href="/chinh-sach#bao-mat">chính sách bảo vệ dữ liệu</a>.</span></label>`
+}
+function chatHistory(order, viewer) {
+  return `<div class="thread">${order.messages.map((m) => `<div class="${m.author === viewer ? 'mine' : ''}"><small>${m.author === 'shop' ? 'ProMart' : 'Khách hàng'} · ${dateText(m.created)}</small>${escapeText(m.text)}</div>`).join('')}</div>
+  <label>Nội dung<textarea name="text" maxlength="1200" rows="3" required placeholder="Nhập nội dung liên quan đến đơn hàng"></textarea></label>
+  <small>Không gửi mật khẩu, mã kích hoạt, OTP hay thông tin thẻ.</small>`
+}
+function downloadFile(name, text, type = 'text/plain') {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['\uFEFF', text], { type: type + ';charset=utf-8' }))
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000)
 }
