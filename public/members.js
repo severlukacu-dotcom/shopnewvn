@@ -27,14 +27,29 @@ function membershipSummary(spending) {
 }
 function myPlans({ purchases }) {
   const rows = memberships(purchases)
+  const group = (row) => (!row.end ? 'waiting' : row.days <= 0 ? 'expired' : row.soon ? 'soon' : 'active')
+  const groups = {
+    '': 'Tất cả',
+    active: 'Đang dùng',
+    soon: 'Sắp hết hạn',
+    waiting: 'Chờ giao',
+    expired: 'Hết hạn',
+  }
   return (
     pageHeading(
       'Gói của tôi',
       'Thời hạn ước tính từ lúc giao hàng. Ngày kích hoạt thực tế do nhà cung cấp xác nhận.',
     ) +
-    `<div class="account-box">${
+    `<div class="account-box"><div class="plan-filters">${Object.entries(groups)
+      .map(([key, title]) => {
+        const count = rows.filter((r) => !key || group(r) === key).length
+        return count
+          ? `<button class="outline" aria-pressed="${!key}" data-plan-filter="${key}">${title} · ${count}</button>`
+          : ''
+      })
+      .join('')}</div>${
       rows
-        .map(({ o, item, end, days, soon }) => {
+        .map(({ o, item, start, end, days, soon }) => {
           const availableNow = shop.products.find(
             (p) =>
               p.id === item.id &&
@@ -42,9 +57,11 @@ function myPlans({ purchases }) {
               p.name === item.name &&
               p.delivery === item.delivery,
           )
-          return `<div class="plan-row"><div class="row"><b>${escapeText(item.name)} × ${item.q}</b>${badge(soon ? 'pending' : days > 0 ? 'paid' : '', end ? (days > 0 ? 'Còn ' + days + ' ngày' : 'Đã hết hạn') : o.state === 'Hoàn tất' ? 'Chưa rõ ngày giao' : 'Chờ nâng cấp')}</div>
- <small>Đơn #${o.code} · ${item.months} tháng${end ? ' · Đến ' + dateText(end) : ''}</small>
+          return `<div class="plan-row" data-plan-status="${group({ end, days, soon })}"><div class="row"><b>${escapeText(item.name)} × ${item.q}</b>${badge(soon ? 'pending' : days > 0 ? 'paid' : '', end ? (days > 0 ? 'Còn ' + days + ' ngày' : 'Đã hết hạn') : o.state === 'Hoàn tất' ? 'Chưa rõ ngày giao' : 'Chờ nâng cấp')}</div>
+ <small>Đơn #${o.code} · ${item.months} tháng${end ? ' · Từ ' + dateText(start) + ' đến ' + dateText(end) : ''}</small>
+ ${end ? `<progress class="plan-meter" aria-label="Thời hạn còn lại" value="${Math.max(0, Math.min(end - start, end - timetable()))}" max="${end - start}"></progress>` : ''}
  <div class="order-actions"><button data-do="receive" data-id="${escapeText(o.id)}">${icon('package')}Nhận gói</button>
+ <button data-do="warranty" data-id="${o.id}:${item.id}">${icon('shield-check')}Bảo hành</button>
  ${end && available(availableNow) >= item.q ? `<button data-do="renew" data-id="${o.id}:${item.id}">${icon('refresh-cw')}Gia hạn</button>` : '<a href="/#catalog">Xem gói khác</a>'}</div></div>`
         })
         .join('') || placeholder('calendar', 'Chưa có gói', 'Các gói đã thanh toán sẽ xuất hiện tại đây.')
@@ -62,10 +79,10 @@ function renewPlan(value) {
 }
 function inboxItems({ purchases, member, purse }) {
   const items = member.alerts.map((a) => ({
-    title: 'Bảo mật',
+    title: a.message.includes('đã có hàng trở lại') ? 'Báo có hàng' : 'Tài khoản',
     body: a.message,
     at: a.created,
-    tab: 'bao-mat',
+    tab: a.message.includes('đã có hàng trở lại') ? 'thong-bao' : 'bao-mat',
   }))
   for (const o of purchases) {
     if (o.status === 'paid')
@@ -110,6 +127,7 @@ function inbox(data) {
   const items = inboxItems(data)
   return (
     pageHeading('Thông báo', 'Cập nhật thanh toán, giao hàng, thời hạn và bảo mật.') +
+    notificationSettings(data) +
     `<div class="account-box"><button class="outline" data-do="markSeen">Đánh dấu đã đọc</button>
  ${items.map((n) => `<a class="news" href="#${n.tab}"><b>${escapeText(n.title)} ${n.at > data.member.seen ? badge('paid', 'Mới') : ''}</b><small>${dateText(n.at)}</small><p>${escapeText(n.body)}</p></a>`).join('') || '<p>Chưa có thông báo.</p>'}</div>`
   )
@@ -137,28 +155,63 @@ function benefitView(data) {
       .join('')}<p>Điểm dùng để xếp hạng, không quy đổi thành tiền. Nạp ví không cộng điểm.</p></div>`
   )
 }
-function warranties({ member }) {
+const caseTitle = (c) => ({ open: 'Đã tiếp nhận', working: 'Đang xử lý', closed: 'Đã đóng' })[c.state]
+function warranties({ member, purchases }) {
+  const cases = member.cases.slice().sort((a, b) => b.updated - a.updated)
+  const products = new Map(cases.map((c) => [c.product ?? 'all', c.product_name || 'Cả đơn']))
   return (
-    pageHeading('Bảo hành', 'Mở đơn đã thanh toán và chọn Bảo hành để gửi yêu cầu.') +
+    pageHeading('Lịch sử bảo hành', 'Theo dõi từng yêu cầu và phản hồi theo sản phẩm.') +
     `<div class="account-box">
- ${member.cases.map((c) => `<div class="plan-row"><b>#${personalData.purchases.find((o) => o.id === c.id)?.code} · ${caseTitle(c)}</b><small>${dateText(c.updated)}</small><p>${escapeText(c.issue)}</p><p>${escapeText(c.reply)}</p><button class="outline" data-thread="${escapeText(c.id)}">Trao đổi</button></div>`).join('') || '<p>Chưa có yêu cầu.</p>'}
- <a class="primary" href="#don-hang">Chọn đơn hàng</a></div>`
+ ${cases.length ? `<label>Lọc sản phẩm<select id="caseProduct"><option value="">Tất cả sản phẩm</option>${[...products].map(([id, name]) => `<option value="${id}">${escapeText(name)}</option>`).join('')}</select></label>` : ''}
+ ${
+   cases
+     .map((c) => {
+       const order = purchases.find((o) => o.id === (c.order_id || c.id))
+       const messages = order?.messages.filter((m) => m.ticket === c.id && m.author === 'shop') || []
+       return `<div class="plan-row" data-ticket="${c.product ?? 'all'}"><div class="row"><b>${escapeText(c.product_name || 'Cả đơn')} · #${order?.code || ''}</b>${badge(c.state === 'closed' ? 'paid' : 'pending', caseTitle(c))}</div>
+   <small>${dateText(c.created)} · Yêu cầu</small><p>${escapeText(c.issue)}</p>
+   ${messages.map((m) => `<small>${dateText(m.created)} · ${caseTitle({ state: m.stage })}</small><p>${escapeText(m.text)}</p>`).join('') || (c.reply ? `<p>${escapeText(c.reply)}</p>` : '')}
+   <div class="order-actions"><button data-thread="${escapeText(c.order_id || c.id)}">Trao đổi</button>${c.state === 'closed' ? `<button data-do="warranty" data-id="${c.order_id || c.id}:${c.product ?? ''}">Gửi yêu cầu mới</button>` : ''}</div></div>`
+     })
+     .join('') || '<p>Chưa có yêu cầu.</p>'
+ }
+ <a class="primary" href="#goi-pro">Chọn gói cần bảo hành</a></div>`
   )
 }
-const caseTitle = (c) => ({ open: 'Đã tiếp nhận', working: 'Đang xử lý', closed: 'Đã đóng' })[c.state]
-async function warrantyForm(id) {
-  const c = (await api('member')).cases.find((c) => c.id === id)
+async function warrantyForm(value) {
+  const [id, pid] = value.split(':')
+  const [member, orders] = await Promise.all([api('member'), api('orders')])
+  const order = orders.find((o) => o.id === id)
+  if (!order) return notify('Không tìm thấy đơn hàng.')
+  const open = member.cases.filter((c) => (c.order_id || c.id) === id && c.state !== 'closed')
+  const items = order.items.filter((p) => !open.some((c) => c.product == null || c.product === p.id))
+  const selected = pid !== undefined && pid !== ''
+  const active = selected && open.find((c) => c.product == null || c.product === +pid)
   show(
     'Yêu cầu bảo hành',
-    `${c ? `<b>${caseTitle(c)}</b><p>${escapeText(c.issue)}</p><p>${escapeText(c.reply)}</p>` : ''}
- ${!c || c.state === 'closed' ? '<form id="claim"><label>Mô tả vấn đề<textarea name="issue" maxlength="1200" rows="5" required></textarea></label><small>Không gửi mật khẩu, OTP hay mã kích hoạt.</small><button class="primary">Gửi yêu cầu</button></form>' : ''}<a class="outline" href="/tai-khoan#ho-tro" id="caseChat">Xem trao đổi</a>`,
+    `
+ ${open.map((c) => `<b>${escapeText(c.product_name || 'Cả đơn')} · ${caseTitle(c)}</b><p>${escapeText(c.issue)}</p><p>${escapeText(c.reply)}</p>`).join('')}
+ ${
+   items.length && !active
+     ? `<form id="claim"><label>Gói cần bảo hành<select name="product">${items.map((p) => `<option value="${p.id}" ${selected && p.id === +pid ? 'selected' : ''}>${escapeText(p.name)} · ${p.months} tháng</option>`).join('')}</select></label>
+ <label>Mô tả vấn đề<textarea name="issue" maxlength="1200" rows="5" required></textarea></label><small>Không gửi mật khẩu, OTP hay mã kích hoạt.</small><button class="primary">Gửi yêu cầu</button></form>`
+     : ''
+ }
+ <a class="outline" href="/tai-khoan#bao-hanh" id="caseChat">Xem lịch sử bảo hành</a>`,
   )
   $('#caseChat').onclick = () => modal.close()
   if ($('#claim'))
     $('#claim').onsubmit = async (e) => {
       e.preventDefault()
-      await api('warranty', { id, issue: e.target.elements.issue.value })
-      show('Đã gửi yêu cầu', '<p>Bạn có thể theo dõi phản hồi trong mục Bảo hành và Hỗ trợ.</p>')
+      const form = e.target
+      const b = form.querySelector('button')
+      b.disabled = true
+      try {
+        await api('warranty', { id, product: +form.elements.product.value, issue: form.elements.issue.value })
+        show('Đã gửi yêu cầu', '<p>Bạn có thể theo dõi phản hồi trong mục Bảo hành và Hỗ trợ.</p>')
+      } finally {
+        b.disabled = false
+      }
     }
 }
 async function reviewOrder(id) {

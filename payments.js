@@ -54,7 +54,8 @@ function quote(data, products, email) {
   }
   if (
     data.kind !== 'order' ||
-    !['wallet', 'payos'].includes(data.method) ||
+    !['wallet', 'payos', 'free'].includes(data.method) ||
+    (data.method === 'free' && (data.amount !== 0 || !data.voucher)) ||
     !data.cart ||
     typeof data.cart !== 'object' ||
     Array.isArray(data.cart)
@@ -133,7 +134,11 @@ function payments(db, settings, catalog) {
     )
     if (status === 'paid') await settings.receipt?.(tx, p)
     if (status === 'paid' && (!p.order_id || p.method === 'wallet')) {
+      // Give simultaneous entries a stable per-account order for running balances.
+      if (!p.order_id) await tx.lockWallet(p.email)
+      const sequence = 1 + (await tx.count('wallet_entries', { email: p.email }))
       await tx.insert('wallet_entries', {
+        sequence,
         code: p.code,
         email: p.email,
         delta: p.order_id ? -p.amount : p.amount + (p.bonus || 0),
@@ -143,7 +148,8 @@ function payments(db, settings, catalog) {
   }
 
   async function reserve(email, data) {
-    const { key, method } = data
+    const { key } = data
+    const method = data.kind === 'order' && data.amount === 0 ? 'free' : data.method
     if (typeof key !== 'string' || !/^[a-f0-9-]{32,64}$/.test(key))
       throw new ShopError(400, 'Thiếu mã yêu cầu.')
     async function attempt(tx) {
@@ -182,7 +188,7 @@ function payments(db, settings, catalog) {
       if (!items && data.voucher) throw new ShopError(400, 'Mã giảm giá chỉ áp dụng cho đơn hàng.')
       const price = await discount(tx, data.voucher, subtotal, true, email)
       const { amount } = price
-      if (data.amount !== amount)
+      if (data.amount !== amount || (method === 'free' && (amount !== 0 || !items || !price.voucher)))
         throw new ShopError(409, 'Giá đã thay đổi. Vui lòng xem lại trước khi thanh toán.')
       if (method === 'payos' && !settings.enabled())
         throw new ShopError(503, 'Cửa hàng chưa kết nối payOS. Vui lòng quay lại sau.')
@@ -227,14 +233,14 @@ function payments(db, settings, catalog) {
         order_id: orderId,
         method,
         amount,
-        status: method === 'wallet' ? 'pending' : 'creating',
+        status: method === 'payos' ? 'creating' : 'pending',
         created: now,
         held: items ? 1 : 0,
         link_id: null,
         link_data: null,
         paid_at: null,
       })
-      if (method === 'wallet') await transition(tx, code, 'paid')
+      if (method !== 'payos') await transition(tx, code, 'paid')
       return { code, createLink: method === 'payos' }
     }
     try {
@@ -247,6 +253,22 @@ function payments(db, settings, catalog) {
     }
   }
 
+  async function brandedQR(text) {
+    // Keep all the VietQR modules and the quiet zone intact, even for small screens.
+    const png = await QRCode.toBuffer(text, { width: 576, margin: 4, errorCorrectionLevel: 'M' })
+    const mark = Buffer.from(`<svg width="576" height="94" xmlns="http://www.w3.org/2000/svg">
+      <rect width="576" height="94" fill="white"/>
+      <g transform="translate(119 10)" fill="none" stroke="#3156ed" stroke-width="9" stroke-linecap="round">
+      <circle cx="28" cy="27" r="22"/><path d="M34 35L51 52"/></g>
+      <text x="190" y="52" font-family="DejaVu Sans,sans-serif" font-size="42" font-weight="bold" fill="#14213d">quocchienn</text>
+    </svg>`)
+    const buffer = await require('sharp')(png)
+      .extend({ bottom: 94, background: '#fff' })
+      .composite([{ input: mark, top: 576, left: 0 }])
+      .png()
+      .toBuffer()
+    return 'data:image/png;base64,' + buffer.toString('base64')
+  }
   async function createLinkForPayment(code) {
     const p = await find(code)
     const { client, origin } = settings.current()
@@ -275,7 +297,7 @@ function payments(db, settings, catalog) {
       }
       const details = {
         checkoutUrl: url.href,
-        qr: await QRCode.toDataURL(link.qrCode, { width: 320, margin: 4 }),
+        qr: await brandedQR(link.qrCode),
         account: link.accountNumber,
         name: link.accountName,
         description: link.description,

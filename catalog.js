@@ -116,6 +116,42 @@ function fields(body) {
   }
 }
 
+async function prepareMedia(input) {
+  if (input === undefined) return
+  const { images, video } = input || {}
+  if (
+    typeof video !== 'string' ||
+    video.length > 1200 ||
+    (video &&
+      (!URL.canParse(video) ||
+        new URL(video).protocol !== 'https:' ||
+        new URL(video).username ||
+        new URL(video).password ||
+        !/\.(mp4|webm)$/i.test(new URL(video).pathname)))
+  )
+    throw new ShopError(400, 'Nhập liên kết HTTPS trực tiếp tới video MP4 hoặc WebM.')
+  if (images !== undefined && (!Array.isArray(images) || images.length > 3 || images.some((v) => !v)))
+    throw new ShopError(400, 'Chọn tối đa 3 ảnh.')
+  const result = { video }
+  if (images) {
+    const clean = []
+    for (const value of images) clean.push(await require('./commerce').image(value, 1200))
+    result.images = JSON.stringify(clean)
+  }
+  return result
+}
+async function saveMedia(tx, id, media) {
+  if (!media) return
+  const images = media.images ?? (await tx.one('media', { id }))?.images ?? '[]'
+  if (!media.video && images === '[]') await tx.remove('media', { id })
+  else
+    await require('./commerce').put(tx, 'media', {
+      id,
+      images,
+      count: JSON.parse(images).length,
+      video: media.video,
+    })
+}
 async function catalog(db, fulfillment, initialStock) {
   await db.transaction(async (tx) => {
     if (await tx.one('products')) return
@@ -222,6 +258,7 @@ async function catalog(db, fulfillment, initialStock) {
   function install(app) {
     supply.install(app, db, fields, fulfillment)
     app.post('/api/admin/products', async (req, res) => {
+      const media = await prepareMedia(req.body.media)
       const values = fields(req.body)
       if (req.role === 'catalog') values.rights = 'pending'
       if (req.body.rights === 'legacy') values.rights = 'pending'
@@ -235,6 +272,7 @@ async function catalog(db, fulfillment, initialStock) {
               ? await fulfillment.importUnits(tx, next, req.body.units)
               : values.stock
           await tx.insert('products', { id: next, version: 1, reserved: 0, ...values, stock })
+          await saveMedia(tx, next, media)
           await supply.record(tx, next, values, stock, req.admin)
           return next
         })
@@ -249,6 +287,7 @@ async function catalog(db, fulfillment, initialStock) {
       const version = req.body.version
       if (!Number.isSafeInteger(id) || !Number.isSafeInteger(version))
         throw new ShopError(400, 'Thiếu phiên bản sản phẩm.')
+      const media = await prepareMedia(req.body.media)
       const changes = await db.transaction(async (tx) => {
         const current = await tx.one('products', { id, version })
         if (!current) return 0
@@ -289,6 +328,7 @@ async function catalog(db, fulfillment, initialStock) {
           throw new ShopError(409, 'Sản phẩm đang được giữ cho đơn chờ thanh toán. Chưa thể đổi cách giao.')
         const stock =
           values.delivery === 'auto' ? await fulfillment.importUnits(tx, id, req.body.units) : values.stock
+        await saveMedia(tx, id, media)
         const added = Math.max(0, stock - current.stock)
         if (added && values.supplier) await supply.supplier(tx, values.supplier)
         if (added || values.cost !== (current.cost ?? null) || values.supplier !== (current.supplier || null))

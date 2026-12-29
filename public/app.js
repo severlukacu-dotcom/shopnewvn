@@ -96,11 +96,11 @@ function cover(p) {
 const price = (p) =>
   `<div class="price">${money(p.price)}${p.old > p.price ? ` <del>${money(p.old)}</del>` : ''}</div>`
 function render() {
-  const categories = ['Tất cả', 'AI', 'Giải trí', 'Thiết kế', 'Công việc', 'Yêu thích']
+  const categories = ['Tất cả', 'Bán chạy', 'AI', 'Giải trí', 'Thiết kế', 'Công việc', 'Yêu thích']
   $('#filters').innerHTML = categories
     .map(
       (c, i) =>
-        `<button data-do="category" data-id="${i}" aria-pressed="${category === i}" class="${category === i ? 'active' : ''}">${icon(['layout-grid', 'sparkles', 'circle-play', 'palette', 'briefcase', 'heart'][i])}${c}</button>`,
+        `<button data-do="category" data-id="${i}" aria-pressed="${category === i}" class="${category === i ? 'active' : ''}">${icon(['layout-grid', 'trending-up', 'sparkles', 'circle-play', 'palette', 'briefcase', 'heart'][i])}${c}</button>`,
     )
     .join('')
   const query = normalizeSearch($('#query').value)
@@ -116,27 +116,41 @@ function render() {
     .filter((p) => {
       const band = p.price < 50000 ? 'low' : p.price > 100000 ? 'high' : 'mid'
       return (
-        (!category || (category === 5 ? likes.includes(p.id) : p.category === categories[category])) &&
+        (!category ||
+          (category === 1
+            ? p.rank > 0
+            : category === 6
+              ? likes.includes(p.id)
+              : p.category === categories[category])) &&
         (!mode || mode === p.delivery) &&
         (!duration || duration === p.months) &&
         (!inStock || available(p)) &&
         (!budget || band === budget) &&
-        normalizeSearch(p.name + ' ' + p.category).includes(query)
+        searchScore(p, query) > 0
       )
     })
     .sort((a, b) =>
-      sort === 'stock'
-        ? Number(!!available(b)) - Number(!!available(a))
-        : sort === 'months'
-          ? b.months - a.months
-          : Number(sort) * (a.price - b.price),
+      category === 1
+        ? a.rank - b.rank
+        : query && sort === '0'
+          ? searchScore(b, query) - searchScore(a, query)
+          : sort === 'stock'
+            ? Number(!!available(b)) - Number(!!available(a))
+            : sort === 'months'
+              ? b.months - a.months
+              : Number(sort) * (a.price - b.price),
     )
+  $('#sort').disabled = category === 1
   $('#found').hidden = !(query || filters || category)
-  $('#found').innerHTML = list.length + ' sản phẩm <button data-do="reset">Xóa bộ lọc</button>'
+  $('#found').innerHTML =
+    (category === 1 ? 'Theo doanh thu thực thu sau giảm giá · ' : '') +
+    list.length +
+    ' sản phẩm <button data-do="reset">Xóa bộ lọc</button>'
   $('#grid').innerHTML =
     list
       .map(
         (p) => `<article>
+    ${category === 1 ? `<strong class="rank-number">#${p.rank}</strong>` : ''}
     <button class="product" data-do="detail" data-id="${p.id}" aria-label="Xem ${escapeText(p.name)}">${cover(p)}</button>
     <button data-do="like" data-id="${p.id}" aria-label="Yêu thích ${escapeText(p.name)}" aria-pressed="${likes.includes(p.id)}" class="heart ${likes.includes(p.id) ? 'liked' : ''}">${icon('heart')}</button>
     <div class="info">
@@ -157,7 +171,9 @@ function render() {
     </div></article>`,
       )
       .join('') ||
-    '<div class="empty">Không có sản phẩm phù hợp.<button class="outline" data-do="reset">Xem tất cả</button></div>'
+    (category === 1 && !shop.products.some((p) => p.rank)
+      ? '<div class="empty">Chưa có doanh thu từ đơn đã thanh toán. <button class="outline" data-do="reset">Xem tất cả</button></div>'
+      : '<div class="empty">Không có sản phẩm phù hợp.<button class="outline" data-do="reset">Xem tất cả</button></div>')
   syncHeader()
   saleClock()
 }
@@ -197,10 +213,8 @@ document.addEventListener('keydown', (e) => {
     $('#query').focus()
   }
 })
-$('#query').oninput = $('#sort').onchange = render
-$('#query').onkeydown = (e) => {
-  if (e.key === 'Enter') $('#catalog').scrollIntoView()
-}
+$('#sort').onchange = render
+bindSuggestions()
 function clearView() {
   clearTimeout(pollTimer)
   currentCode = null
@@ -238,7 +252,7 @@ function detail(i) {
   if (!p) return notify('Sản phẩm chưa mở bán.')
   show(
     escapeText(p.name),
-    `${cover(p)}<p>${escapeText(p.desc)}</p><div class="row">Gói ${p.months} tháng ${price(p)}</div>
+    `<div id="mediaGallery">${cover(p)}</div><p>${escapeText(p.desc)}</p><div class="row">Gói ${p.months} tháng ${price(p)}</div>
     ${stockLabel(p)}${salesInfo(p)}${choices(p)}
     ${conditions(p)}
     <a class="legal-link" href="/chinh-sach#ban-quyen" target="_blank" rel="noopener">Quyền sử dụng, đổi trả và hỗ trợ</a>
@@ -247,11 +261,14 @@ function detail(i) {
       available(p)
         ? `<button class="primary" data-do="buy" data-id="${i}">${icon('zap')} Mua ngay</button>
     <button class="outline" data-do="add" data-id="${i}">${icon('shopping-cart')} Thêm vào giỏ hàng</button>`
-        : '<small>Sản phẩm hiện chưa thể đặt mua.</small>'
+        : !p.locked && shop.connections.mail
+          ? `<button class="primary" data-do="watch" data-id="${p.id}">${icon('bell-plus')}Báo qua email khi có hàng</button>`
+          : '<small>Sản phẩm hiện chưa thể đặt mua.</small>'
     }<button class="outline" data-do="compare" data-id="${p.id}">${icon('columns-2')}So sánh gói</button>
-    <details class="ratings"><summary>Đánh giá đã xác minh (${p.votes})</summary><div id="reviewList"></div></details>`,
+    <div id="productVideo"></div><details class="ratings"><summary>Đánh giá đã xác minh (${p.votes})</summary><div id="reviewList"></div></details>`,
   )
   saleClock()
+  loadGallery(p).catch(showError)
   listReviews(p).catch(showError)
 }
 function account() {
@@ -264,6 +281,7 @@ function login(next, register = false) {
   show(
     register ? 'Tạo tài khoản' : 'Đăng nhập',
     `${authForm(register)}
+    ${!register && window.PublicKeyCredential ? `<button class="outline" data-do="keyLogin">${icon('fingerprint')}Đăng nhập bằng Passkey</button>` : ''}
     ${shop.connections.google ? '<button class="outline" data-do="google">Tiếp tục với Google</button>' : ''}
     ${!register && shop.connections.mail ? '<button data-do="forgot">Quên mật khẩu?</button>' : ''}
     <button data-do="${register ? 'login' : 'register'}">${register ? 'Đã có tài khoản? Đăng nhập' : 'Chưa có tài khoản? Đăng ký'}</button>`,
@@ -367,7 +385,7 @@ function checkout(items, cartOrder, resume = false) {
       }
       <details class="terms-details"><summary>Thời gian giao và điều kiện sử dụng</summary>${selected.map((p) => `<b>${escapeText(p.name)} · ${p.months} tháng</b>${conditions(p)}`).join('')}</details>
       <small>Giao trực tuyến · Phí giao hàng 0đ. Tổng tiền đã bao gồm các khoản cửa hàng thu.</small>
-      <b>Phương thức thanh toán</b>
+      <b id="methodTitle">Phương thức thanh toán</b>
       <label class="choice">${icon('wallet')}<span>Ví ProMart<small>Số dư · ${money(shop.balance)}</small></span>
         <input type="radio" name="method" value="wallet" ${enough ? 'checked' : ''}></label>
       <label class="choice">${icon('qr-code')}<span>Chuyển khoản ngân hàng<small>Quét VietQR qua payOS</small></span>
@@ -380,8 +398,16 @@ function checkout(items, cartOrder, resume = false) {
   )
   const form = $('#checkout')
   function update() {
-    const wallet = form.elements.method.value === 'wallet'
     const button = $('#payButton')
+    const free = amount === 0
+    for (const row of form.querySelectorAll('#methodTitle,.choice')) row.hidden = free
+    if (free) {
+      $('#paymentNote').textContent = 'Voucher đã giảm toàn bộ giá trị đơn. Không trừ tiền ví hoặc tạo mã QR.'
+      button.disabled = false
+      button.textContent = 'Xác nhận đơn 0đ'
+      return
+    }
+    const wallet = form.elements.method.value === 'wallet'
     $('#paymentNote').textContent = wallet
       ? enough
         ? 'Số tiền sẽ được trừ ngay sau khi bạn xác nhận.'
@@ -425,7 +451,7 @@ function checkout(items, cartOrder, resume = false) {
     e.preventDefault()
     if ($('#applyVoucher').disabled) return notify('Đang kiểm tra mã giảm giá.')
     if ($('#voucher').value.trim() && !voucher) return notify('Hãy áp dụng hoặc xóa mã trước khi thanh toán.')
-    const method = form.elements.method.value
+    const method = amount === 0 ? 'free' : form.elements.method.value
     const values = new FormData(form)
     deliveryEmails = Object.fromEntries(
       manual.map((p) => [p.id, values.getAll('email-' + p.id).map((s) => s.trim())]),
@@ -540,7 +566,9 @@ function paymentView(p) {
   const expired = link && Date.now() >= link.expires
   const heading = paid
     ? isOrder
-      ? 'Thanh toán thành công'
+      ? p.method === 'free'
+        ? 'Đặt đơn 0đ thành công'
+        : 'Thanh toán thành công'
       : 'Nạp tiền thành công'
     : isOrder
       ? 'Thanh toán đơn hàng'
@@ -552,12 +580,12 @@ function paymentView(p) {
       ${paid ? icon('circle-check-big') : ''}
       <b>${money(p.amount)}</b>
       ${p.bonus ? `<small>${escapeText(p.campaign)} · Thưởng ${money(p.bonus)} · ${p.status === 'paid' ? 'Đã cộng' : 'Nếu thành công, ví nhận'} ${money(p.amount + p.bonus)}</small>` : ''}
-      <small>${p.method === 'wallet' ? 'Ví ProMart' : 'Chuyển khoản qua payOS'}</small>
+      <small>${p.method === 'free' ? 'Miễn phí' : p.method === 'wallet' ? 'Ví ProMart' : 'Chuyển khoản qua payOS'}</small>
     </div>
     ${
       link && !expired
         ? `
-    <img class="qr" alt="Mã QR chuyển khoản payOS" src="${link.qr}">
+    <img class="qr" alt="Mã QR thanh toán payOS · quocchienn" src="${link.qr}">
     <small class="center">Quét bằng ứng dụng ngân hàng trước ${dateText(link.expires)}. Chỉ chuyển một lần.</small>
     <div class="details">
       <div class="row">Chủ tài khoản<b>${escapeText(link.name)}</b></div>
@@ -614,7 +642,7 @@ async function wallet() {
   show(
     'Ví ProMart',
     `<div class="balance-line">${icon('wallet')} Số dư khả dụng<b>${money(data.balance)}</b></div>
-    <button class="primary" data-do="topup">${icon('circle-plus')} Nạp tiền</button><h3>Lịch sử giao dịch</h3>
+    <button class="primary" data-do="topup">${icon('circle-plus')} Nạp tiền</button><a class="outline" id="viewBalance" href="/tai-khoan#giao-dich">Xem biến động số dư</a><h3>Lịch sử giao dịch</h3>
     ${
       data.history
         .map(
@@ -626,6 +654,7 @@ async function wallet() {
         .join('') || '<small>Chưa có giao dịch nào.</small>'
     }`,
   )
+  $('#viewBalance').onclick = () => modal.close()
 }
 function receiptButton(id, instant) {
   return `<button class="primary receipt-btn" data-do="receive" data-id="${escapeText(id)}">${icon(instant ? 'package-open' : 'mail-check')}${instant ? 'Nhận gói Pro' : 'Xem trạng thái nâng cấp'}</button>`
@@ -704,11 +733,13 @@ function orderSummary(order) {
   summary.push(
     order.discount ? 'Mã ' + order.voucher + ' · Giảm ' + money(order.discount) : '',
     'Tổng cộng ' + money(order.total),
-    order.method === 'wallet'
-      ? 'Ví ProMart'
-      : order.method === 'payos'
-        ? 'Chuyển khoản qua payOS'
-        : 'Đơn thử nghiệm',
+    order.method === 'free'
+      ? 'Miễn phí'
+      : order.method === 'wallet'
+        ? 'Ví ProMart'
+        : order.method === 'payos'
+          ? 'Chuyển khoản qua payOS'
+          : 'Đơn thử nghiệm',
   )
   if (order.terms)
     summary.push(
@@ -750,7 +781,7 @@ function orderCard(o) {
     o.items.every((item) => available(shop.products.find((p) => p.id === item.id)) >= item.q)
   return `<div class="order">
       <div class="row"><b>#${code}</b>${badge(o.status, o.state)}</div>
-      <small>${dateText(o.created)} · ${o.method === 'wallet' ? 'Ví ProMart' : o.method === 'payos' ? 'payOS' : 'Đơn thử nghiệm'}</small>
+      <small>${dateText(o.created)} · ${o.method === 'free' ? 'Miễn phí' : o.method === 'wallet' ? 'Ví ProMart' : o.method === 'payos' ? 'payOS' : 'Đơn thử nghiệm'}</small>
       ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}</summary><small>${p.months} tháng · ${money(p.price)} mỗi gói · ${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
       ${o.discount ? `<small>Mã ${escapeText(o.voucher)} · Giảm ${money(o.discount)}</small>` : ''}
       <div class="row"><b>${money(o.total)}</b>
@@ -809,6 +840,16 @@ async function orders() {
   display()
 }
 const actions = {
+  sendCode,
+  manageKey,
+  keyLogin,
+  changePush,
+  watch: watchProduct,
+  unwatch: async (id) => {
+    await api('watch', { product: +id, enabled: false })
+    await refreshPersonal()
+    notify('Đã hủy theo dõi.')
+  },
   compare,
   chat: bot,
   guide: () => location.assign('/huong-dan'),
@@ -931,6 +972,8 @@ async function start() {
       'Không thể đăng nhập Google. Nếu đã có tài khoản, hãy đăng nhập bằng mật khẩu để liên kết đúng email.',
     )
   if (accountPage) return refreshPersonal()
+  const productID = new URLSearchParams(location.search).get('product')
+  if (productID !== null && /^\d+$/.test(productID)) detail(+productID)
   const code = new URLSearchParams(location.search).get('payment')
   if (code && /^\d{12}$/.test(code)) {
     history.replaceState(null, '', '/')

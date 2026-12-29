@@ -2,8 +2,25 @@ const { DatabaseSync } = require('node:sqlite')
 
 function openDatabase(path = process.env.DB || 'shop.sqlite') {
   const db = new DatabaseSync(path)
+  const paymentTable = `    CREATE TABLE IF NOT EXISTS payments(
+      code INTEGER PRIMARY KEY, email TEXT NOT NULL REFERENCES users,
+      request_key TEXT NOT NULL, order_id TEXT UNIQUE REFERENCES orders,
+      method TEXT NOT NULL CHECK(method IN ('wallet','payos','free')),
+      amount INTEGER NOT NULL CHECK((amount > 0 AND method!='free') OR (amount=0 AND method='free')),
+      status TEXT NOT NULL CHECK(status IN ('creating','pending','paid','cancelled','expired','failed','review')),
+      link_id TEXT UNIQUE, link_data TEXT, created INTEGER NOT NULL, paid_at INTEGER,
+      held INTEGER NOT NULL DEFAULT 0, bonus INTEGER, campaign TEXT, terms TEXT, accepted INTEGER,
+      UNIQUE(email,request_key), CHECK(method='payos' OR order_id IS NOT NULL)
+    ) STRICT;
+`
   db.exec(`
     PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS passkeys(id TEXT PRIMARY KEY,email TEXT NOT NULL,public_key TEXT NOT NULL,counter INTEGER,device TEXT,created INTEGER,last_used INTEGER);
+    CREATE INDEX IF NOT EXISTS member_passkeys ON passkeys(email);
+    CREATE TABLE IF NOT EXISTS push_devices(id TEXT PRIMARY KEY,email TEXT NOT NULL,payload TEXT NOT NULL,session TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS push_queue(id TEXT PRIMARY KEY,email TEXT NOT NULL,title TEXT,tab TEXT,created INTEGER,attempts INTEGER,due INTEGER);
+    CREATE TABLE IF NOT EXISTS watches(id TEXT PRIMARY KEY,email TEXT NOT NULL,product INTEGER,created INTEGER);
+    CREATE TABLE IF NOT EXISTS media(id INTEGER PRIMARY KEY,images TEXT NOT NULL,video TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS vouchers(id TEXT PRIMARY KEY, kind TEXT, amount INTEGER, minimum INTEGER, capacity INTEGER, used INTEGER, starts INTEGER, ends INTEGER, enabled INTEGER);
     CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, product INTEGER, email TEXT, stars INTEGER, note TEXT, created INTEGER);
     CREATE TABLE IF NOT EXISTS design(id INTEGER PRIMARY KEY, title TEXT, logo TEXT, color TEXT, zalo TEXT, messenger TEXT, banners TEXT, warning INTEGER);
@@ -33,15 +50,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     CREATE TABLE IF NOT EXISTS admin_invite(
       slot INTEGER PRIMARY KEY CHECK(slot=1), digest TEXT NOT NULL, expires INTEGER NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS payments(
-      code INTEGER PRIMARY KEY, email TEXT NOT NULL REFERENCES users,
-      request_key TEXT NOT NULL, order_id TEXT UNIQUE REFERENCES orders,
-      method TEXT NOT NULL CHECK(method IN ('wallet','payos')),
-      amount INTEGER NOT NULL CHECK(amount > 0),
-      status TEXT NOT NULL CHECK(status IN ('creating','pending','paid','cancelled','expired','failed','review')),
-      link_id TEXT UNIQUE, link_data TEXT, created INTEGER NOT NULL, paid_at INTEGER,
-      UNIQUE(email,request_key), CHECK(method='payos' OR order_id IS NOT NULL)
-    ) STRICT;
+    ${paymentTable}
     CREATE TABLE IF NOT EXISTS wallet_entries(
       code INTEGER PRIMARY KEY REFERENCES payments,
       email TEXT NOT NULL REFERENCES users,
@@ -100,6 +109,14 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
   )
     db.exec("ALTER TABLE products ADD COLUMN delivery TEXT NOT NULL DEFAULT 'manual'")
   for (const [table, column, type] of [
+    ['media', 'count', 'INTEGER'],
+    ['wallet_entries', 'sequence', 'INTEGER'],
+    ['push_devices', 'expires', 'INTEGER'],
+    ['warranties', 'order_id', 'TEXT'],
+    ['warranties', 'product', 'INTEGER'],
+    ['warranties', 'product_name', 'TEXT'],
+    ['support_messages', 'ticket', 'TEXT'],
+    ['support_messages', 'stage', 'TEXT'],
     ['products', 'supplier', 'TEXT'],
     ['users', 'gift', 'TEXT'],
     ['vouchers', 'welcome', 'INTEGER'],
@@ -155,6 +172,29 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
       db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' ' + type)
   }
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS managed_admin ON admins(managed) WHERE managed=1')
+  // SQLite cannot replace CHECK constraints in place. Copy by name because older
+  // databases may have added the optional columns in a different order.
+  if (!db.prepare("SELECT sql FROM sqlite_master WHERE name='payments'").get().sql.includes("'free'")) {
+    db.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE')
+    try {
+      db.exec(paymentTable.replace('EXISTS payments(', 'EXISTS new_payments('))
+      const columns = db
+        .prepare('PRAGMA table_info(new_payments)')
+        .all()
+        .map((c) => c.name)
+        .join(',')
+      db.exec(`INSERT INTO new_payments (${columns}) SELECT ${columns} FROM payments;
+        DROP TABLE payments; ALTER TABLE new_payments RENAME TO payments;
+        CREATE INDEX user_payments ON payments(email,created);`)
+      if (db.prepare('PRAGMA foreign_key_check').get()) throw Error('Invalid payment migration')
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    } finally {
+      db.exec('PRAGMA foreign_keys=ON')
+    }
+  }
   return db
 }
 
@@ -211,8 +251,12 @@ function sqliteStore(db) {
     cleanSessions(table) {
       db.prepare('DELETE FROM ' + table + ' WHERE expires<=?').run(Date.now())
     },
+    mediaInfo() {
+      return db.prepare('SELECT id,video,count FROM media').all()
+    },
     soldItems(email) {
-      const query = "SELECT o.items FROM orders o JOIN payments p ON p.order_id=o.id WHERE p.status='paid'"
+      const query =
+        "SELECT o.items,o.total FROM orders o JOIN payments p ON p.order_id=o.id WHERE p.status='paid'"
       return email ? db.prepare(query + ' AND o.email=?').all(email) : db.prepare(query).all()
     },
     balance(email) {

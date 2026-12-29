@@ -254,15 +254,15 @@ function redeem(form, items, change) {
 function googleStart() {
   show(
     'Tiếp tục với Google',
-    `<p>${shop.email ? 'Chọn đúng email đang đăng nhập để liên kết với Google.' : 'Dùng Gmail hoặc Google Workspace. Tài khoản mới sẽ dùng email Google. Nếu đã đăng ký bằng mật khẩu, hãy đăng nhập trước và liên kết Google tại Bảo mật.'}</p><form id="googleConsent">${agreementBox()}<button class="primary">Tiếp tục với Google</button></form>`,
+    `<p>${shop.email ? 'Chọn đúng email đang đăng nhập để liên kết với Google.' : 'Dùng Gmail hoặc Google Workspace. Tài khoản mới sẽ dùng email Google. Nếu đã đăng ký bằng mật khẩu, hãy đăng nhập trước và liên kết Google tại Bảo mật.'}</p><form id="googleConsent">${shop.email ? otpFields('linkGoogle') : ''}${agreementBox()}<button class="primary">Tiếp tục với Google</button></form>`,
   )
   $('#googleConsent').onsubmit = async (e) => {
     e.preventDefault()
-    const { url } = await api('google/start', { terms: shop.terms })
+    const { url } = await api('google/start', { terms: shop.terms, otp: e.target.elements.otp?.value })
     location.assign(url)
   }
 }
-function otpForm(purpose) {
+function otpForm(purpose, after) {
   const reset = purpose === 'reset'
   show(
     reset ? 'Quên mật khẩu' : 'Xác minh email',
@@ -286,6 +286,7 @@ function otpForm(purpose) {
         login()
         notify('Mật khẩu đã đổi. Hãy đăng nhập lại.')
       } else {
+        if (after) return after()
         modal.close()
         notify('Email đã xác minh.')
       }

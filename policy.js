@@ -1,6 +1,6 @@
 // Bump when changing the terms and keep the published version with its effective date.
 const { ShopError } = require('./database')
-const version = '2026-12-29-v6'
+const version = '2026-12-29-v7'
 function agreement(data) {
   if (data.terms !== version)
     throw new ShopError(

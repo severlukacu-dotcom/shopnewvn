@@ -46,13 +46,30 @@ async function discount(tx, voucher, subtotal, hold = false, email) {
 async function catalogStats(db, products) {
   const [orders, reviews] = await Promise.all([db.soldItems(), db.rows('reviews')])
   const sold = new Map()
-  for (const o of orders) for (const p of JSON.parse(o.items)) sold.set(p.id, (sold.get(p.id) || 0) + p.q)
+  const sales = new Map()
+  for (const o of orders) {
+    const items = JSON.parse(o.items)
+    const subtotal = items.reduce((sum, p) => sum + p.price * p.q, 0)
+    if (!subtotal || !o.total) continue
+    for (const p of items) {
+      sold.set(p.id, (sold.get(p.id) || 0) + p.q)
+      sales.set(p.id, (sales.get(p.id) || 0) + o.total * ((p.price * p.q) / subtotal))
+    }
+  }
+  // Only the ranking is public. Prorate order discounts across all lines.
+  const ranking = new Map(
+    products
+      .filter((p) => sales.has(p.id))
+      .sort((a, b) => sales.get(b.id) - sales.get(a.id) || a.id - b.id)
+      .map((p, i) => [p.id, i + 1]),
+  )
   const grouped = Map.groupBy(reviews, (r) => r.product)
   return products.map((p) => {
     const votes = grouped.get(p.id) || []
     return {
       ...p,
       sold: sold.get(p.id) || 0,
+      rank: ranking.get(p.id) || null,
       votes: votes.length,
       rating: votes.length ? +(votes.reduce((a, b) => a + b.stars, 0) / votes.length).toFixed(1) : null,
     }
@@ -136,11 +153,20 @@ function installPublic(app, db, products) {
       const order = await tx.one('orders', { id, email })
       if (!order || !['Hoàn tất', 'Đã thanh toán'].includes(order.state))
         throw new ShopError(404, 'Không tìm thấy đơn đã thanh toán.')
-      const old = await tx.one('warranties', { id })
-      if (old && old.state !== 'closed')
-        throw new ShopError(409, 'Yêu cầu đang xử lý. Hãy gửi thêm thông tin trong mục Hỗ trợ.')
-      await put(tx, 'warranties', {
-        id,
+      const items = JSON.parse(order.items)
+      const p = items.find(
+        (item) => item.id === (req.body.product ?? (items.length === 1 ? items[0].id : null)),
+      )
+      if (!p) invalid('Chọn đúng sản phẩm trong đơn để bảo hành.')
+      const previous = (await tx.rows('warranties', { email })).filter((w) => (w.order_id || w.id) === id)
+      if (previous.some((w) => w.state !== 'closed' && (w.product == null || w.product === p.id)))
+        throw new ShopError(409, 'Sản phẩm đang được xử lý. Hãy gửi thêm thông tin trong mục Hỗ trợ.')
+      const ticket = previous.length ? crypto.randomUUID() : id
+      await tx.insert('warranties', {
+        id: ticket,
+        order_id: id,
+        product: p.id,
+        product_name: p.name,
         email,
         issue,
         created: Date.now(),
@@ -153,7 +179,9 @@ function installPublic(app, db, products) {
         email,
         order_id: id,
         author: 'buyer',
-        text: 'Bảo hành · ' + issue,
+        ticket,
+        stage: 'open',
+        text: 'Bảo hành · ' + p.name + ' · ' + issue,
         created: Date.now(),
       })
     })
@@ -174,13 +202,17 @@ function installAdmin(app, db) {
     await db.transaction(async (tx) => {
       const old = await tx.one('warranties', { id })
       if (!old) invalid('Không tìm thấy yêu cầu.')
+      if (old.state === 'closed') throw new ShopError(409, 'Yêu cầu đã đóng.')
       await tx.update('warranties', { id }, { reply, state, updated: Date.now() })
+      await require('./notifications').queue(tx, old.email, 'Cập nhật yêu cầu bảo hành', 'bao-hanh')
       await tx.insert('support_messages', {
         id: crypto.randomUUID(),
         email: old.email,
-        order_id: id,
+        order_id: old.order_id || id,
+        ticket: id,
+        stage: state,
         author: 'shop',
-        text: 'Bảo hành · ' + reply,
+        text: 'Bảo hành · ' + (old.product_name ? old.product_name + ' · ' : '') + reply,
         created: Date.now(),
       })
     })

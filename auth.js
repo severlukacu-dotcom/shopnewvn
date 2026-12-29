@@ -85,7 +85,12 @@ function installAuth(app, db, secure, identity) {
       next()
     })
     if (!admin)
-      installCustomerProfile(app, db, { token, name: cookie, options: { ...cookieOptions, maxAge } })
+      installCustomerProfile(
+        app,
+        db,
+        { token, name: cookie, options: { ...cookieOptions, maxAge } },
+        identity,
+      )
     const perAccount = rateLimit({
       windowMs: 10 * 60000,
       limit: 8,
@@ -154,6 +159,7 @@ function installAuth(app, db, secure, identity) {
       res.cookie(cookie, sid, { ...cookieOptions, maxAge }).json({ email })
     })
     app.post(base + '/logout', async (req, res) => {
+      if (!admin) await db.remove('push_devices', { session: token(req) })
       await db.remove(sessions, { token: token(req) })
       res.clearCookie(cookie, cookieOptions).json({})
     })
@@ -170,7 +176,7 @@ function profileFields(user) {
   }
 }
 
-function installCustomerProfile(app, db, cookie) {
+function installCustomerProfile(app, db, cookie, identity) {
   app.get('/api/profile', customer, async (req, res) => {
     const user = await db.one('users', { email: req.email })
     if (!user) throw new ShopError(401, 'Vui lòng đăng nhập lại.')
@@ -185,6 +191,8 @@ function installCustomerProfile(app, db, cookie) {
       !['blue', 'violet', 'green', 'orange', 'pink'].includes(color)
     )
       throw new ShopError(400, 'Kiểm tra tên hiển thị và màu đại diện.')
+    if (name.trim() !== ((await db.one('users', { email: req.email })).display_name || ''))
+      await identity.authorizeChange(req, 'profile')
     await db.update('users', { email: req.email }, { display_name: name.trim(), avatar: color })
     res.json(profileFields(await db.one('users', { email: req.email })))
   })
@@ -204,6 +212,7 @@ function installCustomerProfile(app, db, cookie) {
     const user = await db.one('users', { email })
     if (!user || !timingSafeEqual(await derive(current, user.salt, 64), Buffer.from(user.hash, 'hex')))
       throw new ShopError(403, 'Mật khẩu hiện tại chưa đúng.')
+    await identity.authorizeChange(req, 'password')
     const salt = randomBytes(16).toString('hex')
     const hash = (await derive(password, salt, 64)).toString('hex')
     const sid = randomBytes(32).toString('hex')
@@ -217,6 +226,7 @@ function installCustomerProfile(app, db, cookie) {
       )
         throw new ShopError(401, 'Phiên đã hết hạn. Vui lòng đăng nhập lại.')
       await tx.remove('sessions', { email })
+      await tx.remove('push_devices', { email })
       await tx.insert('sessions', {
         token: digest(sid),
         email,

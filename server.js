@@ -30,9 +30,16 @@ async function createApp(db, gateway, env = process.env) {
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'no-referrer',
       'Content-Security-Policy':
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' https:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     })
     next()
+  })
+  app.get('/app-icon.png', async (_, res) => {
+    const icon = await require('sharp')(__dirname + '/public/logo.svg', { density: 1024 })
+      .resize(512, 512, { fit: 'contain', background: '#fff' })
+      .png()
+      .toBuffer()
+    res.type('png').send(icon)
   })
   app.get('/healthz', async (req, res) => {
     await db.ping()
@@ -55,12 +62,15 @@ async function createApp(db, gateway, env = process.env) {
   app.use(express.static(__dirname + '/public'))
   app.use('/icons', express.static(__dirname + '/node_modules/simple-icons/icons'))
   app.use('/fonts', express.static(__dirname + '/node_modules/@fontsource/be-vietnam-pro'))
+  app.get('/webauthn.js', (_, res) =>
+    res.sendFile(__dirname + '/node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js'),
+  )
   app.get('/lucide.js', (req, res) => res.sendFile(__dirname + '/node_modules/lucide/dist/umd/lucide.min.js'))
   // Allow admin batches and multi-item checkouts with per-product license conditions.
-  app.use(['/api/admin/design', '/api/admin/site'], express.json({ limit: '8mb' }))
+  app.use(['/api/admin/design', '/api/admin/site', '/api/admin/products'], express.json({ limit: '8mb' }))
   app.use('/api/admin/import', express.json({ limit: '2mb' }))
   app.use('/api/photo', express.json({ limit: '2mb' }))
-  app.use(['/api/admin/products', '/api/payments'], express.json({ limit: '256kb' }))
+  app.use(['/api/payments'], express.json({ limit: '256kb' }))
   app.use('/api', express.json({ limit: '16kb' }), (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (req.method === 'POST') {
@@ -75,7 +85,16 @@ async function createApp(db, gateway, env = process.env) {
   const access = identity(db, env, secure)
   await access.providers.refresh()
   app.use(
-    ['/api/shop', '/api/admin/dashboard', '/api/admin/connections', '/api/google', '/api/otp'],
+    [
+      '/api/shop',
+      '/api/admin/dashboard',
+      '/api/admin/connections',
+      '/api/google',
+      '/api/otp',
+      '/api/passkeys',
+      '/api/profile',
+      '/api/watch',
+    ],
     async (req, res, next) => {
       await access.providers.refresh()
       next()
@@ -86,6 +105,7 @@ async function createApp(db, gateway, env = process.env) {
   config.receipt = access.receipt
   installAuth(app, db, secure, access)
   access.installPublic(app)
+  require('./passkeys')(app, db, env, access, secure)
   commerce.installPublic(app, db, products)
   app.use('/api', async (req, res, next) => {
     if (
@@ -99,12 +119,14 @@ async function createApp(db, gateway, env = process.env) {
   pay.install(app)
   storefront.installPublic(app, db)
 
+  const notifications = require('./notifications').install(app, db, env, access, products)
   const backup = require('./backup')(env)
   app.locals.sweep = async () => {
     await Promise.all([
       pay.sweep(),
-      access.flush(),
+      notifications().finally(() => access.flush()),
       backup.run(),
+      db.cleanSessions('push_devices'),
       db.cleanSessions('traffic'),
       db.cleanSessions('traffic_links'),
     ])
@@ -160,10 +182,26 @@ async function createApp(db, gateway, env = process.env) {
         status,
         terms,
         accepted,
-        messages: (chats.get(o.id) || []).map(({ author, text, created }) => ({ author, text, created })),
+        messages: (chats.get(o.id) || []).map(({ author, text, created, ticket, stage }) => ({
+          author,
+          text,
+          created,
+          ...(ticket ? { ticket, stage } : {}),
+        })),
       }
     })
   }
+  app.get('/api/media/:id', async (req, res) => {
+    const id = Number(req.params.id)
+    if (
+      !Number.isSafeInteger(id) ||
+      !(await db.one('products', { id, active: 1 })) ||
+      (await site.read()).maintenance
+    )
+      throw new ShopError(404, 'Sản phẩm chưa mở bán.')
+    const media = await db.one('media', { id })
+    res.json({ images: media ? JSON.parse(media.images) : [], video: media?.video || '' })
+  })
   app.get('/api/shop', async (req, res) => {
     const [{ maintenance }, items, balance, programs, gift] = await Promise.all([
       site.read(),
@@ -190,7 +228,33 @@ async function createApp(db, gateway, env = process.env) {
     const history = (await transactions({ email: req.email })).filter(
       (p) => !p.orderId || p.method === 'wallet',
     )
-    res.json({ balance: await db.balance(req.email), history })
+    const payments = new Map(history.map((p) => [p.code, p]))
+    let balance = 0
+    const entries = (await db.rows('wallet_entries', { email: req.email }))
+      .sort(
+        (a, b) =>
+          (a.sequence || 0) - (b.sequence || 0) ||
+          a.created - b.created ||
+          b.delta - a.delta ||
+          a.code - b.code,
+      )
+      .map(({ code, created, delta }) => {
+        const before = balance
+        balance += delta
+        const p = payments.get(code)
+        return {
+          code,
+          created,
+          delta,
+          before,
+          after: balance,
+          orderId: p?.orderId || null,
+          bonus: p?.bonus || 0,
+          campaign: p?.campaign || null,
+        }
+      })
+      .reverse()
+    res.json({ balance, history, entries })
   })
   app.get('/api/orders/:id/delivery', customer, limit(40), fulfillment.receive)
   app.get('/api/orders', customer, async (req, res) => {
@@ -289,6 +353,12 @@ async function createApp(db, gateway, env = process.env) {
       payos: config.enabled(),
       settings: owner ? config.info() : {},
       site: owner ? await site.read() : undefined,
+      media: Object.fromEntries(
+        (req.role === 'support' ? [] : await db.mediaInfo()).map((m) => [
+          m.id,
+          { count: m.count, video: m.video },
+        ]),
+      ),
       products: items,
       logos: products.logos,
       categories: products.categories,
@@ -301,7 +371,19 @@ async function createApp(db, gateway, env = process.env) {
     const id = req.params.id
     const ok = await db.transaction(async (tx) => {
       if (!(await tx.one('payments', { order_id: id, status: 'paid' }))) return false
-      return tx.update('orders', { id, state: 'Đã thanh toán' }, { state: 'Hoàn tất', completed: Date.now() })
+      const result = await tx.update(
+        'orders',
+        { id, state: 'Đã thanh toán' },
+        { state: 'Hoàn tất', completed: Date.now() },
+      )
+      if (result)
+        await require('./notifications').queue(
+          tx,
+          (await tx.one('orders', { id })).email,
+          'Gói của bạn đã được nâng cấp',
+          'goi-pro',
+        )
+      return result
     })
     if (!ok) throw new ShopError(409, 'Chỉ có thể hoàn tất đơn đã thanh toán và chưa giao.')
     res.json({})

@@ -1,6 +1,11 @@
 const { MongoClient } = require('mongodb')
 
 const unique = {
+  passkeys: 'id',
+  push_devices: 'id',
+  push_queue: 'id',
+  watches: 'id',
+  media: 'id',
   campaigns: 'id',
   suppliers: 'id',
   purchases: 'id',
@@ -71,7 +76,14 @@ async function mongo(uri, name) {
         .createIndex({ [key]: 1 }, { unique: true, partialFilterExpression: { [key]: { $type: 'string' } } })
     }
     await db.collection('payments').createIndex({ method: 1, status: 1, created: 1 })
-    for (const table of ['wallet_entries', 'orders', 'support_messages'])
+    for (const table of [
+      'wallet_entries',
+      'orders',
+      'support_messages',
+      'passkeys',
+      'watches',
+      'push_devices',
+    ])
       await db.collection(table).createIndex({ email: 1, created: -1 })
     for (const table of ['sessions', 'admin_sessions']) await db.collection(table).createIndex({ expires: 1 })
   } catch (err) {
@@ -104,6 +116,12 @@ async function mongo(uri, name) {
       async cleanSessions(table) {
         await db.collection(table).deleteMany({ expires: { $lte: Date.now() } }, { session })
       },
+      async mediaInfo() {
+        return db
+          .collection('media')
+          .find({}, { session, projection: { _id: 0, id: 1, video: 1, count: 1 } })
+          .toArray()
+      },
       async soldItems(email) {
         return db
           .collection('payments')
@@ -112,7 +130,7 @@ async function mongo(uri, name) {
               { $match: { status: 'paid', order_id: { $type: 'string' }, ...(email ? { email } : {}) } },
               { $lookup: { from: 'orders', localField: 'order_id', foreignField: 'id', as: 'order' } },
               { $unwind: '$order' },
-              { $project: { _id: 0, items: '$order.items' } },
+              { $project: { _id: 0, items: '$order.items', total: '$order.total' } },
             ],
             { session },
           )

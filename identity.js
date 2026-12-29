@@ -87,6 +87,12 @@ function identity(db, env, secure) {
   const enqueue = (tx, email, subject, body, id = crypto.randomUUID()) =>
     tx.insert('outbox', { id, email, subject, body, attempts: 0, due: Date.now() })
   async function receipt(tx, p) {
+    await require('./notifications').queue(
+      tx,
+      p.email,
+      p.order_id ? 'Đơn hàng đã được xác nhận' : 'Nạp ví thành công',
+      p.order_id ? 'don-hang' : 'giao-dich',
+    )
     if (ready.mail && (await tx.one('users', { email: p.email }))?.verified)
       await enqueue(
         tx,
@@ -144,11 +150,43 @@ function identity(db, env, secure) {
         '. Nếu không phải bạn, hãy đổi mật khẩu và thu hồi phiên lạ.'
       if (admin) await audit(tx, email, message)
       else await tx.insert('alerts', { id: crypto.randomUUID(), email, message, created: info.created })
+      if (!admin) await require('./notifications').queue(tx, email, 'Đăng nhập từ thiết bị khác', 'bao-mat')
       if (ready.mail && (admin || u.verified))
         await enqueue(tx, email, 'ProMart · Cảnh báo đăng nhập', message)
     }
     await tx.update(table, { email }, patch)
     return info
+  }
+  const changes = {
+    password: 'đổi mật khẩu',
+    profile: 'đổi tên hiển thị',
+    enroll: 'thêm Passkey',
+    removeKey: 'xóa Passkey',
+    linkGoogle: 'liên kết Google',
+  }
+  const changeID = (req, purpose) => 'account:' + purpose + ':' + tag(req.sessionToken)
+  async function authorizeChange(req, purpose) {
+    if (!req.email || !req.sessionToken || !Object.hasOwn(changes, purpose)) fail('Cần đăng nhập lại.', 401)
+    if (!ready.mail) {
+      if (env.NODE_ENV !== 'production' && !['enroll', 'removeKey'].includes(purpose)) return
+      fail('Cửa hàng chưa bật xác thực qua email.', 503)
+    }
+    const id = changeID(req, purpose)
+    const otp = req.body.otp
+    if (typeof otp !== 'string' || !/^\d{6}$/.test(otp))
+      fail('Cần nhập OTP 6 số gửi tới email tài khoản.', 403)
+    const ok = await db.transaction(async (tx) => {
+      const row = await tx.one('challenges', { id })
+      if (!row || row.expires <= Date.now() || row.attempts >= 5) return false
+      if (!crypto.timingSafeEqual(Buffer.from(row.secret), Buffer.from(tag(id + otp)))) {
+        await tx.update('challenges', { id }, { attempts: row.attempts + 1 })
+        return false
+      }
+      if (!(await tx.remove('challenges', { id, secret: row.secret }))) return false
+      await tx.update('users', { email: req.email }, { verified: 1 })
+      return true
+    })
+    if (!ok) fail('OTP sai, đã dùng hoặc hết hạn. Hãy kiểm tra email.', 403)
   }
   function installPublic(app) {
     app.get('/api/member', customer, async (req, res) => {
@@ -169,6 +207,13 @@ function identity(db, env, secure) {
         photo: u.photo,
         seen: u.seen || 0,
         sessions,
+        keys: (await db.rows('passkeys', { email })).map(({ id, device, created, last_used }) => ({
+          id,
+          device,
+          created,
+          last_used,
+        })),
+        watches: (await db.rows('watches', { email })).map((w) => w.product),
         alerts: (await db.rows('alerts', { email })).sort((a, b) => b.created - a.created).slice(0, 25),
         cases: await db.rows('warranties', { email }),
         reviews: (await db.rows('reviews', { email })).map(({ product, stars, note }) => ({
@@ -186,13 +231,20 @@ function identity(db, env, secure) {
     app.post('/api/member/revoke', customer, limit(20), async (req, res) => {
       const email = req.email
       for (const s of await db.rows('sessions', { email }))
-        if (s.token !== req.sessionToken && (req.body.id === 'others' || digest(s.token) === req.body.id))
+        if (s.token !== req.sessionToken && (req.body.id === 'others' || digest(s.token) === req.body.id)) {
           await db.remove('sessions', { email, token: s.token })
+          await db.remove('push_devices', { email, session: s.token })
+        }
       res.json({ ok: true })
     })
-    const destination = (req) => {
+    const destination = (req, request = false) => {
       if (!ready.mail) fail('Cửa hàng chưa bật xác thực qua email.', 503)
       const purpose = req.body.purpose
+      if (request && typeof purpose === 'string' && Object.hasOwn(changes, purpose)) {
+        if (!req.email || !req.sessionToken) fail('Cần đăng nhập lại.', 401)
+        if (!validEmail(req.email) || /[,;<>]/.test(req.email)) fail('Kiểm tra email.')
+        return { id: changeID(req, purpose), purpose, email: req.email }
+      }
       if (!['reset', 'verify'].includes(purpose)) fail('Yêu cầu không hợp lệ.')
       const email =
         purpose === 'verify'
@@ -204,7 +256,7 @@ function identity(db, env, secure) {
       return { id: purpose + ':' + email, purpose, email }
     }
     app.post('/api/otp/request', limit(5, 15 * 60000), async (req, res) => {
-      const { id, email, purpose } = destination(req)
+      const { id, email, purpose } = destination(req, true)
       const otp = String(crypto.randomInt(100000, 1000000))
       const allowed = await db.transaction(async (tx) => {
         const u = await tx.one('users', { email }),
@@ -219,7 +271,7 @@ function identity(db, env, secure) {
           email,
           'ProMart · Mã xác thực',
           'Mã ' +
-            (purpose === 'reset' ? 'đặt lại mật khẩu' : 'xác minh email') +
+            (changes[purpose] || (purpose === 'reset' ? 'đặt lại mật khẩu' : 'xác minh email')) +
             ' là ' +
             otp +
             '. Có hiệu lực 10 phút. Không chia sẻ mã này.',
@@ -249,7 +301,10 @@ function identity(db, env, secure) {
           { email },
           { verified: 1, ...(next ? { ...next, password_changed: Date.now() } : {}) },
         )
-        if (next) await tx.remove('sessions', { email })
+        if (next) {
+          await tx.remove('sessions', { email })
+          await tx.remove('push_devices', { email })
+        }
         return true
       })
       if (!result) fail('Mã sai, đã dùng hoặc hết hạn.')
@@ -257,6 +312,7 @@ function identity(db, env, secure) {
     })
     const google = providers.customerClient
     app.post('/api/google/start', limit(10), async (req, res) => {
+      if (req.email) await authorizeChange(req, 'linkGoogle')
       const client = google(),
         state = random(),
         { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync()
@@ -411,6 +467,19 @@ function identity(db, env, secure) {
       res.json({ ok: true })
     })
   }
-  return { providers, ready, installPublic, installAdmin, login, receipt, flush }
+  return {
+    providers,
+    ready,
+    installPublic,
+    installAdmin,
+    login,
+    receipt,
+    flush,
+    authorizeChange,
+    seal,
+    open,
+    enqueue,
+    passkeyHandle: (email) => Buffer.from(tag('passkey:' + email), 'hex'),
+  }
 }
 module.exports = { identity, audit, device }

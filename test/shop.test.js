@@ -894,8 +894,8 @@ test('voucher rates accept Vietnamese decimal input and calculate whole đồng 
   assert.deepEqual(calculate('percent', '28.57%', 10000), { discount: 2857, amount: 7143 })
   assert.deepEqual(calculate('percent', '0,01%', 10000), { discount: 1, amount: 9999 })
   assert.throws(() => calculate('percent', '0.01%', 3000), /chưa đủ 1đ/)
-  for (const input of [null, undefined, {}, [10], -1, 0, '5%%', '1.123', '2e1', '100%', '100,01', '']) {
-    assert.throws(() => parse('percent', input), /99,99%/)
+  for (const input of [null, undefined, {}, [10], -1, 0, '5%%', '1.123', '2e1', '101%', '100,01', '']) {
+    assert.throws(() => parse('percent', input), /100%/)
   }
   for (const input of ['10%', '12,5', '2.3', '1e3', 0, -10]) assert.throws(() => parse('fixed', input))
 })
@@ -914,7 +914,7 @@ test('small voucher totals are priced server-side for payOS and wallet down to o
     capacity: 1,
     enabled: true,
   }
-  await admin('admin/vouchers', { ...promo, amount: '100%' }, 400)
+  await admin('admin/vouchers', { ...promo, amount: '101%' }, 400)
   await admin('admin/vouchers', promo)
   const checkout = { ...order('payos'), voucher: promo.id, amount: 1500 }
   assert.deepEqual(await user('discount', checkout), {
@@ -948,7 +948,7 @@ test('oversized fixed discounts do not consume stock or uses and a failed small 
   const promo = {
     id: 'FIX',
     kind: 'fixed',
-    amount: '3.000đ',
+    amount: '3.001đ',
     starts: Date.now() - 10000,
     ends: Date.now() + 600000,
     minimum: 0,
@@ -1665,5 +1665,294 @@ test('admin audit flush waits for the final HTTP status to be persisted', async 
     assert.ok((await db.rows('audit')).some((row) => row.action === '/campaigns · 400'))
   } finally {
     gate.resolve()
+  }
+})
+
+test('zero orders require a legitimate voucher, deliver once and never debit a wallet or create a QR', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  const voucher = {
+    id: 'FREE100%',
+    kind: 'percent',
+    amount: '100%',
+    starts: Date.now() - 10000,
+    ends: Date.now() + 600000,
+    minimum: 0,
+    capacity: 1,
+    enabled: true,
+  }
+  await admin('admin/vouchers', voucher)
+  await save(await item(), { stock: 1 })
+  const checkout = { ...order('free'), voucher: voucher.id, amount: 0 }
+  assert.equal((await user('discount', checkout)).amount, 0)
+  await user('payments', { ...checkout, voucher: '' }, 400)
+  await user('payments', { ...checkout, method: 'wallet', voucher: '' }, 409)
+  await user('payments', { ...checkout, amount: 149000 }, 400)
+  await user('payments', { ...checkout, terms: null }, 400)
+  const first = await user('payments', checkout)
+  assert.equal(first.method, 'free')
+  assert.equal(first.status, 'paid')
+  assert.equal(first.amount, 0)
+  assert.equal(first.balance, 0)
+  assert.equal((await user('payments', checkout)).code, first.code)
+  assert.equal((await item()).stock, 0)
+  assert.equal((await item()).reserved, 0)
+  assert.equal((await db.one('vouchers', { id: voucher.id })).used, 1)
+  assert.equal(gateway.links.size, 0)
+  assert.deepEqual((await user('wallet')).entries, [])
+  assert.equal((await user('shop')).products[0].rank, null)
+  assert.equal((await user('orders'))[0].state, 'Đã thanh toán')
+  await admin('admin/orders/' + first.orderId + '/complete', {})
+  assert.equal((await user('orders'))[0].state, 'Hoàn tất')
+  await admin('admin/vouchers', { ...voucher, id: 'EXACT', kind: 'fixed', amount: 39000 })
+  const second = await user('payments', { ...order('payos'), cart: { 1: 1 }, voucher: 'EXACT', amount: 0 })
+  assert.equal(second.status, 'paid')
+  assert.equal(second.method, 'free')
+  assert.equal(gateway.links.size, 0)
+  await user('payments', { ...checkout, key: randomUUID(), cart: { 2: 1 } }, 400)
+})
+
+test('wallet ledger uses settled movement timestamps, excludes direct payment and ranks net sales', async (t) => {
+  const { user, browser, gateway } = await shop(t)
+  const deposit = await user('payments', topup())
+  await user('payos/webhook', await gateway.event(deposit.code))
+  const direct = await user('payments', { ...order('payos'), cart: { 1: 2 }, amount: 78000 })
+  await user('payos/webhook', await gateway.event(direct.code))
+  const purchase = await user('payments', order())
+  const wallet = await user('wallet')
+  assert.equal(wallet.balance, 51000)
+  assert.deepEqual(
+    wallet.entries.map((p) => [p.code, p.before, p.delta, p.after]),
+    [
+      [purchase.code, 200000, -149000, 51000],
+      [deposit.code, 0, 200000, 200000],
+    ],
+  )
+  const items = (await user('shop')).products
+  assert.deepEqual(
+    items.slice(0, 3).map((p) => p.rank),
+    [1, 2, null],
+  )
+  assert.equal(items[1].sold, 2)
+  const other = browser()
+  await other('auth', { ...customer, email: 'nobody@example.com', register: true })
+  assert.deepEqual((await other('wallet')).entries, [])
+})
+
+test('each product in an order has an independent warranty history, even when reopened', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const p = await user('payments', { ...order('payos'), cart: { 0: 1, 1: 1 }, amount: 188000 })
+  await user('payos/webhook', await gateway.event(p.code))
+  const request = { id: p.orderId, issue: 'Nâng cấp chưa hoạt động', product: 0 }
+  await user('warranty', { ...request, product: 2 }, 400)
+  await user('warranty', request)
+  await user('warranty', request, 409)
+  await user('warranty', { ...request, product: 1 })
+  const cases = (await user('member')).cases
+  assert.equal(cases.length, 2)
+  const id = cases.find((c) => c.product === 1).id
+  await admin('admin/warranty', { id, state: 'working', reply: 'Đang kiểm tra' })
+  await admin('admin/warranty', { id, state: 'closed', reply: 'Đã khắc phục' })
+  await user('warranty', { ...request, product: 1 })
+  assert.equal((await user('member')).cases.length, 3)
+  const messages = (await user('orders'))[0].messages
+  assert.deepEqual(
+    messages.filter((m) => m.ticket === id).map((m) => m.stage),
+    ['open', 'working', 'closed'],
+  )
+})
+
+test('sensitive OTP is single use, session and action specific. Restock mail requires explicit verified opt-in', async (t) => {
+  const sent = []
+  const orig = global.fetch
+  t.after(() => (global.fetch = orig))
+  global.fetch = async (url, opts) => {
+    if (String(url) !== 'https://api.resend.com/emails') return orig(url, opts)
+    sent.push(JSON.parse(opts.body))
+    return Response.json({ ok: true })
+  }
+  const { user, browser, db, sweep } = await shop(t, bank(), {
+    APP_URL: 'https://store.example',
+    RESEND_API_KEY: 'mock',
+    MAIL_FROM: 'test@example.com',
+  })
+  const { admin, item, save } = await manage(browser, db)
+  await save(await item(), { stock: 0 })
+  const watch = { product: 0, enabled: true }
+  await user('watch', watch, 403)
+  const profile = { name: 'Quốc Chiến', color: 'blue' }
+  await user('profile', profile, 403)
+  await user('otp/request', { purpose: 'profile' })
+  const otp = sent[0].text.match(/\d{6}/)[0]
+  const other = browser()
+  await other('auth', customer)
+  await other('profile', { ...profile, otp }, 403)
+  const change = { current: customer.password, password: randomUUID() }
+  await user('profile/password', { ...change, otp }, 403)
+  await user('profile', { ...profile, otp })
+  await user('profile', { ...profile, name: 'Other', otp }, 403)
+  await user('watch', watch)
+  await user('watch', watch)
+  await sweep()
+  assert.equal(sent.length, 1)
+  await save(await item(), { stock: 2, locked: true })
+  await sweep()
+  assert.equal(sent.length, 1)
+  await save(await item(), { locked: false })
+  await sweep()
+  await sweep()
+  assert.equal(sent.length, 2)
+  assert.match(sent[1].text, /product=0/)
+  assert.deepEqual((await user('member')).watches, [])
+  await user('otp/request', { purpose: 'password' })
+  await user('profile/password', { ...change, otp: sent.at(-1).text.match(/\d{6}/)[0] })
+  await other('profile', null, 401)
+  await admin('admin/products/0', { ...(await item()), media: { video: 'javascript:bad' } }, 400)
+  const data =
+    'data:image/png;base64,' +
+    (
+      await require('sharp')({ create: { width: 32, height: 32, channels: 3, background: 'red' } })
+        .png()
+        .toBuffer()
+    ).toString('base64')
+  await save(await item(), { media: { images: [data], video: 'https://example.org/movie.mp4' } })
+  assert.match((await user('media/0')).images[0], /^data:image\/webp/)
+  assert.equal((await user('media/0')).video, 'https://example.org/movie.mp4')
+  await save(await item(), { active: false })
+  await user('media/0', null, 404)
+})
+
+test('Web Push validates endpoints, signs and encrypts messages and stops on logout or subscription expiry', async (t) => {
+  const sends = []
+  const notifications = require('../notifications')
+  const install = notifications.install
+  t.mock.method(notifications, 'install', (...args) =>
+    install(...args, async (sub, payload, opts) => {
+      const details = require('web-push').generateRequestDetails(sub, payload, opts)
+      sends.push({ details, payload })
+      if (sends.length === 2) throw Object.assign(Error('Gone'), { statusCode: 410 })
+    }),
+  )
+  const { db, user, browser, sweep, gateway } = await shop(t, bank(), {
+    APP_URL: 'https://store.example',
+    PROMART_CONFIG_KEY: randomUUID(),
+  })
+  await browser()('push/key', null, 401)
+  const key = await user('push/key')
+  assert.equal(key.key, (await user('push/key')).key)
+  const crypto = require('node:crypto')
+  const subscription = {
+    endpoint: 'https://fcm.googleapis.com/fcm/send/example',
+    keys: {
+      p256dh: require('web-push').generateVAPIDKeys().publicKey,
+      auth: crypto.randomBytes(16).toString('base64url'),
+    },
+  }
+  await user(
+    'push',
+    { action: 'on', subscription: { ...subscription, endpoint: 'https://example.org' } },
+    400,
+  )
+  await user('push', { action: 'on', subscription })
+  assert.equal((await user('push', { action: 'status', subscription })).active, true)
+  assert.ok(!JSON.stringify(await db.rows('push_devices')).includes(subscription.keys.auth))
+  const p = await user('payments', topup())
+  const event = await gateway.event(p.code)
+  await user('payos/webhook', event)
+  await user('payos/webhook', event)
+  await sweep()
+  assert.equal(sends.length, 1)
+  assert.ok(!sends[0].details.body.toString().includes('Nạp ví'))
+  assert.equal(JSON.parse(sends[0].payload).tab, 'giao-dich')
+  assert.equal((await db.rows('push_queue')).length, 0)
+  await notifications.queue(db, customer.email, 'thử', 'bao-mat')
+  await sweep()
+  assert.equal(sends.length, 2)
+  assert.equal((await db.rows('push_devices')).length, 0)
+  await user('push', { action: 'on', subscription })
+  await notifications.queue(db, customer.email, 'thử', 'bao-mat')
+  await user('logout', {})
+  await sweep()
+  assert.equal(sends.length, 2)
+  assert.equal((await db.rows('push_devices')).length, 0)
+})
+
+test('Passkey challenges require a trusted origin and enrollments need a session-bound OTP', async (t) => {
+  const { db, user, url } = await shop(t, bank(), {
+    APP_URL: 'https://store.example',
+    PROMART_CONFIG_KEY: randomUUID(),
+    RESEND_API_KEY: 'test',
+    MAIL_FROM: 'test@example.org',
+  })
+  await user('passkeys/register', {}, 403)
+  const post = (path, origin, cookie = '', body = {}) =>
+    fetch(url + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin, cookie },
+      body: JSON.stringify(body),
+    })
+  const origin = 'https://store.example'
+  const auth = await post('auth', origin, '', customer)
+  const sid = auth.headers.get('set-cookie').split(';')[0]
+  assert.equal((await post('passkeys/register', origin, sid)).status, 403)
+  assert.equal((await post('passkeys/login', 'https://unknown.example')).status, 403)
+  const start = await post('passkeys/login', origin)
+  assert.equal((await start.json()).rpId, 'store.example')
+  const flow = start.headers.get('set-cookie').split(';')[0]
+  assert.equal((await post('passkeys/verify', origin, flow, { response: { id: 'missing' } })).status, 400)
+  assert.equal((await db.rows('challenges')).length, 0)
+  assert.equal((await db.rows('passkeys')).length, 0)
+})
+
+test('a free automatic product releases the encrypted unit to its owner, not a duplicate caller', async (t) => {
+  const secret = randomUUID()
+  const { user, admin, browser, gateway, item } = await deliveryShop(t, [secret])
+  await admin('admin/vouchers', {
+    id: 'GIFT',
+    kind: 'percent',
+    amount: 100,
+    starts: Date.now() - 10000,
+    ends: Date.now() + 600000,
+    minimum: 0,
+    capacity: 2,
+    enabled: true,
+  })
+  const checkout = { ...order('free'), voucher: 'GIFT', amount: 0 }
+  const p = await user('payments', checkout)
+  assert.equal(p.instant, true)
+  assert.equal((await user('payments', checkout)).code, p.code)
+  const path = 'orders/' + p.orderId + '/delivery'
+  assert.deepEqual((await user(path)).items[0].values, [secret])
+  assert.equal((await item()).stock, 0)
+  assert.equal((await user('orders'))[0].state, 'Hoàn tất')
+  const guest = browser()
+  await guest('auth', { ...customer, email: 'newuser@example.org', register: true })
+  await guest(path, null, 404)
+  await guest('payments', { ...checkout, key: randomUUID() }, 409)
+  assert.equal(gateway.links.size, 0)
+  assert.equal((await admin('admin/dashboard')).vouchers[0].used, 1)
+})
+test('old SQLite positive-only payments migrate with intact wallet history and references', async (t) => {
+  const fs = require('node:fs')
+  const dir = fs.mkdtempSync(require('node:os').tmpdir() + '/promart-')
+  t.after(() => fs.rmSync(dir, { recursive: true }))
+  const path = dir + '/shop.sqlite'
+  const old = new (require('node:sqlite').DatabaseSync)(path)
+  old.exec(`CREATE TABLE payments(code INTEGER PRIMARY KEY,email TEXT,request_key TEXT,order_id TEXT,method TEXT,amount INTEGER CHECK(amount>0),status TEXT,link_id TEXT,link_data TEXT,created INTEGER,paid_at INTEGER);
+ CREATE TABLE users(email TEXT PRIMARY KEY,salt TEXT,hash TEXT);
+ INSERT INTO users(email) VALUES('test@example.org');
+ INSERT INTO payments VALUES(1,'test@example.org','req',NULL,'payos',50000,'paid',NULL,NULL,10,20);
+ CREATE TABLE wallet_entries(code INTEGER PRIMARY KEY REFERENCES payments,email TEXT,delta INTEGER,created INTEGER);
+ INSERT INTO wallet_entries VALUES(1,'test@example.org',50000,20);`)
+  old.close()
+  const migrated = openDatabase(path)
+  try {
+    assert.equal(sqliteStore(migrated).balance('test@example.org'), 50000)
+    assert.equal(migrated.prepare('SELECT amount FROM payments WHERE code=1').get().amount, 50000)
+    assert.equal(migrated.prepare('PRAGMA foreign_key_check').get(), undefined)
+    assert.throws(() => migrated.exec('DELETE FROM payments'), /FOREIGN KEY/)
+  } finally {
+    migrated.close()
   }
 })

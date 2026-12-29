@@ -306,7 +306,14 @@ function table() {
         `<button class="outline" data-reply="${r.id}">${icon('reply')} Trả lời</button>`,
       ]
     }
-    const method = r.method === 'payos' ? 'payOS' : r.method === 'wallet' ? 'Ví ProMart' : 'Thử nghiệm'
+    const method =
+      r.method === 'payos'
+        ? 'payOS'
+        : r.method === 'free'
+          ? 'Miễn phí'
+          : r.method === 'wallet'
+            ? 'Ví ProMart'
+            : 'Thử nghiệm'
     const check =
       data.role === 'owner' && ['pending', 'review'].includes(r.status)
         ? `<button class="outline" data-check="${r.code}">Đối soát</button>`
@@ -510,15 +517,31 @@ function editProduct(p) {
       <label class="switch"><input type="checkbox" name="active" ${p?.active !== false ? 'checked' : ''}>Hiện trên cửa hàng</label>
       <label class="switch"><input type="checkbox" name="locked" ${p?.locked ? 'checked' : ''}>Khóa mua hàng</label>
     </div>
-    <label>Mô tả<textarea name="desc" required maxlength="1000" rows="3" placeholder="Quyền lợi và điều kiện sử dụng">${escapeText(p?.desc || '')}</textarea></label>
+    <details class="admin-fold"><summary>Hình ảnh & video · ${data.media?.[p?.id]?.count || 0} ảnh</summary>
+    <label>Thay bộ ảnh sản phẩm<input type="file" id="productPhotos" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <small>Tối đa 3 ảnh, mỗi ảnh dưới 8 MB. Bỏ trống để giữ ảnh đã lưu.</small>
+    <div id="photoPreviews"></div>
+    ${data.media?.[p?.id]?.count ? '<label class="switch"><input type="checkbox" id="clearPhotos">Xóa bộ ảnh cũ</label>' : ''}
+    <label>Liên kết video<input name="video" type="url" maxlength="1200" placeholder="https://.../video.mp4" value="${escapeText(data.media?.[p?.id]?.video || '')}"></label>
+    <small>Dùng liên kết HTTPS trực tiếp đến MP4 hoặc WebM. Khi bỏ trống, trang hiển thị video hướng dẫn mua hàng. Chỉ sử dụng nội dung bạn có quyền phân phối.</small>
+    </details>
+    <label>Mô tả<textarea name="desc"  required maxlength="1000" rows="3" placeholder="Quyền lợi và điều kiện sử dụng">${escapeText(p?.desc || '')}</textarea></label>
     <label>Điều kiện cấp phép và sử dụng<textarea name="license" rows="3" maxlength="800" placeholder="Nguồn cấp, đối tượng, khu vực, giới hạn thiết bị và hướng dẫn kích hoạt">${escapeText(p?.license || '')}</textarea></label>
     <label id="leadLabel">Thời gian nâng cấp dự kiến<input name="lead" maxlength="100" value="${escapeText(p?.lead || '')}" placeholder="Nhập thời gian bạn có thể thực hiện"></label>
     <div class="hint">Chỉ bán sản phẩm có quyền phân phối. Không đưa mã kích hoạt hoặc mật khẩu vào các trường công khai. <a class="legal-link" target="_blank" rel="noopener" href="/chinh-sach#ban-quyen">Xem điều khoản bản quyền</a></div>
     <small>Để trống giá gốc nếu không giảm giá. Các đơn đã tạo giữ nguyên giá khi đặt.</small>`,
     p ? 'Lưu thay đổi' : 'Thêm sản phẩm',
     async (f) => {
+      const files = Array.from($('#productPhotos').files)
+      if (files.length > 3) throw Object.assign(Error('Chọn tối đa 3 ảnh.'), { status: 400 })
+      const images = files.length
+        ? await Promise.all(files.map((file) => resizeUpload(file, 1080)))
+        : $('#clearPhotos')?.checked
+          ? []
+          : undefined
       await api('admin/products' + (p ? '/' + p.id : ''), {
         ...f,
+        media: { images, video: f.video.trim() },
         ...extraValues(f),
         price: +f.price,
         old: f.old ? +f.old : null,
@@ -533,6 +556,18 @@ function editProduct(p) {
     },
   )
   const form = editor.querySelector('form')
+  $('#productPhotos').onchange = async (e) => {
+    const node = $('#photoPreviews')
+    const files = Array.from(e.target.files)
+    if (files.length > 3) {
+      node.textContent = 'Chỉ chọn tối đa 3 ảnh.'
+      return
+    }
+    const images = await Promise.all(files.map((file) => resizeUpload(file, 140)))
+    node.innerHTML = images
+      .map((src) => `<img class="preview-img" width="74" alt="Ảnh sản phẩm" src="${src}">`)
+      .join('')
+  }
   const { delivery, stock, units } = form.elements
   if (p?.delivery === 'auto') stock.value = 0
   function updateBatch() {

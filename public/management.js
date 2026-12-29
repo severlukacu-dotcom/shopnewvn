@@ -101,7 +101,7 @@ function editVoucher(v) {
  <label>Kiểu giảm<select name="kind"><option value="percent">Phần trăm</option><option value="fixed" ${v?.kind === 'fixed' ? 'selected' : ''}>Số tiền (đ)</option></select></label>
  <label><span id="valueTitle">Mức giảm (%)</span><input type="text" name="amount" required inputmode="decimal" maxlength="20" autocomplete="off" value="${v?.amount?.toLocaleString('vi-VN') || ''}" aria-describedby="voucherHelp"></label>
  <small id="voucherHelp"></small>
- <div class="voucher-presets">${[5, 10, 15, 20, 30, 50].map((rate) => `<button type="button" class="outline" data-rate="${rate}">${rate}%</button>`).join('')}</div>
+ <div class="voucher-presets">${[5, 10, 20, 30, 50, 100].map((rate) => `<button type="button" class="outline" data-rate="${rate}">${rate}%</button>`).join('')}</div>
  <div class="hint voucher-example"><label>Thử với giá trị đơn (đ)<input id="sampleSubtotal" type="number" min="1" step="1" inputmode="numeric" value="${Math.max(3000, v?.minimum || 0)}"></label><span id="voucherPreview" role="status"></span></div>
  ${adminField('Đơn tối thiểu (đ)', 'minimum', v?.minimum ?? 0, 'number', 'required min="0"')}
  ${adminField('Tổng lượt dùng', 'capacity', v?.capacity ?? 1, 'number', 'required min="1"')}
@@ -151,7 +151,15 @@ function editVoucher(v) {
     }
     try {
       const result = voucherRules.calculate(kind.value, value, +sample.value)
-      preview.textContent = 'Giảm ' + money(result.discount) + ' · Khách trả ' + money(result.amount)
+      preview.textContent =
+        'Giảm ' +
+        money(result.discount) +
+        ' · Khách trả ' +
+        money(result.amount) +
+        (result.amount === 0 ? ' (miễn phí)' : '') +
+        (kind.value === 'percent' && value === 100
+          ? ' · Áp dụng cho toàn bộ giỏ hàng, kể cả nhiều sản phẩm.'
+          : '')
     } catch (e) {
       preview.textContent = e.message
     }
@@ -160,7 +168,7 @@ function editVoucher(v) {
     const pct = kind.value === 'percent'
     $('#valueTitle').textContent = pct ? 'Mức giảm (%)' : 'Số tiền giảm (đ)'
     $('#voucherHelp').textContent = pct
-      ? 'Nhập 20, 20% hoặc 12,5%. Tối đa 99,99%.'
+      ? 'Nhập 20, 20% hoặc 12,5%. Giảm 100% cho phép nhận gói miễn phí.'
       : 'Nhập số đồng, ví dụ 10000 hoặc 10.000đ.'
     amount.placeholder = pct ? 'Ví dụ 20%' : 'Ví dụ 10000'
     amount.inputMode = pct ? 'decimal' : 'numeric'
@@ -264,13 +272,18 @@ function claims() {
       .sort((a, b) => b.updated - a.updated)
       .map(
         (c, i) =>
-          `<button class="line-button outline" data-claim="${i}"><span>#${data.orders.find((o) => o.id === c.id)?.code} · ${status[c.state]}<small>${escapeText(c.email)} · ${dateText(c.updated)}</small>${escapeText(c.issue)}</span>${icon('reply')}</button>`,
+          `<button class="line-button outline" data-claim="${i}"><span>#${data.orders.find((o) => o.id === (c.order_id || c.id))?.code} · ${status[c.state]} · ${escapeText(c.product_name || 'Cả đơn')}<small>${escapeText(c.email)} · ${dateText(c.updated)}</small>${escapeText(c.issue)}</span>${icon('reply')}</button>`,
       )
       .join('') || '<p>Chưa có yêu cầu.</p>',
   )
   for (const b of editor.querySelectorAll('[data-claim]'))
     b.onclick = () => {
       const c = data.cases[+b.dataset.claim]
+      if (c.state === 'closed')
+        return adminModal(
+          'Yêu cầu đã đóng',
+          `<b>${escapeText(c.product_name || 'Cả đơn')}</b><p>${escapeText(c.issue)}</p><p>${escapeText(c.reply)}</p>`,
+        )
       edit(
         'Phản hồi bảo hành',
         `<p>${escapeText(c.issue)}</p><small>${escapeText(c.reply)}</small><label>Trạng thái<select name="state"><option value="working">Đang xử lý</option><option value="closed">Đã đóng</option></select></label><label>Phản hồi<textarea name="reply" maxlength="1200" required></textarea></label>`,

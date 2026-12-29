@@ -138,7 +138,8 @@ function accountTransactions({ purse, purchases }) {
   return (
     pageHeading('Ví & giao dịch', 'Lịch sử nạp tiền và thanh toán bằng ví hoặc chuyển khoản.') +
     `<div class="wallet-info">${profileBalance()}<div class="stat"><span>${icon('arrow-down-to-line')}Tổng nạp thành công</span><strong>${money(total)}</strong><small>Không gồm thanh toán trực tiếp</small></div></div>
-  <div class="account-box"><h2>Lịch sử giao dịch</h2>${history.map((p) => `<button class="ledger-row" data-do="payment" data-id="${p.code}"><span>${icon(p.orderId ? 'shopping-bag' : 'wallet')}<span>${p.orderId ? 'Mua hàng' : 'Nạp ví'} · ${p.method === 'wallet' ? 'Ví' : 'payOS'}<small>#${p.code} · ${dateText(p.created)}</small></span></span><span>${p.status === 'paid' ? (p.orderId ? '−' : '+') : ''}${money(p.amount + ((p.status === 'paid' && p.bonus) || 0))}${p.bonus ? '<small>Thưởng ' + money(p.bonus) + '</small>' : ''}${badge(p.status, p.status === 'paid' ? 'Thành công' : null)}</span></button>`).join('') || placeholder('receipt', 'Chưa có giao dịch', 'Các khoản nạp ví và thanh toán sẽ hiện ở đây.')}</div>`
+  ${balanceHistory(purse.entries, purchases)}
+  <div class="account-box"><h2>Lịch sử giao dịch</h2>${history.map((p) => `<button class="ledger-row" data-do="payment" data-id="${p.code}"><span>${icon(p.orderId ? 'shopping-bag' : 'wallet')}<span>${p.orderId ? 'Mua hàng' : 'Nạp ví'} · ${p.method === 'free' ? 'Miễn phí' : p.method === 'wallet' ? 'Ví' : 'payOS'}<small>#${p.code} · ${dateText(p.created)}</small></span></span><span>${p.status === 'paid' && p.amount ? (p.orderId ? '−' : '+') : ''}${money(p.amount + ((p.status === 'paid' && p.bonus) || 0))}${p.bonus ? '<small>Thưởng ' + money(p.bonus) + '</small>' : ''}${badge(p.status, p.status === 'paid' ? 'Thành công' : null)}</span></button>`).join('') || placeholder('receipt', 'Chưa có giao dịch', 'Các khoản nạp ví và thanh toán sẽ hiện ở đây.')}</div>`
   )
 }
 function favorites() {
@@ -187,7 +188,8 @@ function editAccount({ profile: p }) {
     <label>Email đăng nhập<input type="email" readonly value="${escapeText(p.email)}"></label>
     <small>Tên hiển thị là tùy chọn. Bạn có thể xóa tên rồi lưu để dùng lại email. Email đăng nhập cố định. Bạn có thể chọn email nhận gói khác khi thanh toán.</small>
     ${p.joined ? `<small>Ngày tham gia · ${dateText(p.joined)}</small>` : ''}
-    <small class="error" role="alert"></small><button class="primary">${icon('check')}Lưu thay đổi</button></form>`
+    ${otpFields('profile', true)}
+    <small class="error" role="alert"></small><button type="submit" class="primary">${icon('check')}Lưu thay đổi</button></form>`
   )
 }
 function security({ profile: p }) {
@@ -199,7 +201,8 @@ function security({ profile: p }) {
     <label>Nhập lại mật khẩu mới<input type="password" name="repeat" autocomplete="new-password" required minlength="8" maxlength="128"></label>
     ${p.passwordChanged ? `<small>Lần đổi mật khẩu gần nhất · ${dateText(p.passwordChanged)}</small>` : ''}
     <small>Thiết bị đang dùng vẫn đăng nhập. Không cung cấp mật khẩu hoặc OTP cho bộ phận hỗ trợ.</small>
-    <small role="alert" class="error"></small><button class="primary">${icon('lock-keyhole')}Đổi mật khẩu</button></form>`
+    ${otpFields('password')}
+    <small role="alert" class="error"></small><button type="submit" class="primary">${icon('lock-keyhole')}Đổi mật khẩu</button></form>`
   )
 }
 function renderPersonal() {
@@ -212,17 +215,13 @@ function renderPersonal() {
       orderPanel(purchases),
     'giao-dich': accountTransactions,
     'ho-tro': accountSupport,
-    'goi-pro': ['calendar-clock', 'Gói của tôi'],
-    'thong-bao': ['bell', 'Thông báo'],
-    vip: ['award', 'Thành viên VIP', 'VIP'],
-    'bao-hanh': ['shield-plus', 'Bảo hành'],
     'yeu-thich': favorites,
     'goi-pro': myPlans,
     'thong-bao': inbox,
     vip: benefitView,
     'bao-hanh': warranties,
     'ho-so': (data) => editAccount(data) + photoControls(),
-    'bao-mat': (data) => security(data) + loginDevices(data),
+    'bao-mat': (data) => security(data) + passkeyPanel(data) + loginDevices(data),
   }[tab]
   personal.innerHTML = `<aside class="account-sidebar">
     <a href="#ho-so" class="profile-id">${avatar(p)}<span>${escapeText(p.name || 'Tài khoản của tôi')}<small>${escapeText(p.email)}</small></span></a>
@@ -237,6 +236,7 @@ function renderPersonal() {
     <div class="account-content">${view(personalData)}</div>`
   const content = $('.account-content')
   bindOrders(content, purchases)
+  customerControls()
   $('.reload').onclick = async (e) => {
     e.currentTarget.disabled = true
     await refreshPersonal()
@@ -271,6 +271,11 @@ function renderPersonal() {
     bindPhoto()
     $('#userInfo').oninput = () => {
       const values = Object.fromEntries(new FormData($('#userInfo')))
+      const otp = $('#userInfo .otp-entry')
+      if (otp) {
+        otp.hidden = values.name.trim() === p.name
+        otp.querySelector('input').required = !otp.hidden
+      }
       $('.avatar-picker .avatar').outerHTML = avatar({ ...p, ...values, name: values.name.trim() })
     }
   }
@@ -278,9 +283,9 @@ function renderPersonal() {
   if (form)
     form.onsubmit = async (event) => {
       event.preventDefault()
-      const save = form.querySelector('button')
+      const save = form.querySelector('[type=submit]')
       const error = form.querySelector('.error')
-      const { name, color, current, password, repeat } = Object.fromEntries(new FormData(form))
+      const { name, color, current, password, repeat, otp } = Object.fromEntries(new FormData(form))
       if (password && password !== repeat) {
         error.textContent = 'Mật khẩu nhập lại chưa khớp.'
         return
@@ -288,8 +293,8 @@ function renderPersonal() {
       error.textContent = ''
       save.disabled = true
       try {
-        if (form.id === 'userInfo') personalData.profile = await api('profile', { name, color })
-        else Object.assign(p, await api('profile/password', { current, password }))
+        if (form.id === 'userInfo') personalData.profile = await api('profile', { name, color, otp })
+        else Object.assign(p, await api('profile/password', { current, password, otp }))
         renderPersonal()
         notify(password ? 'Đã đổi mật khẩu và đăng xuất các thiết bị khác.' : 'Đã lưu hồ sơ.')
       } catch (err) {

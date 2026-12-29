@@ -7,6 +7,9 @@ const compress = promisify(require('node:zlib').gzip),
   expand = promisify(require('node:zlib').gunzip)
 const tables = [
   'users',
+  'passkeys',
+  'watches',
+  'media',
   'admins',
   'storefront',
   'products',

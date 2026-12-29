@@ -17,6 +17,12 @@
     <script defer src="/members.js"></script>
     <script defer src="/theme.js"></script>
     <script defer src="/shop-ops.js"></script>
+    <link rel="stylesheet" href="/customer.css" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/app-icon.png" />
+    <script defer src="/webauthn.js"></script>
+    <script defer src="/customer.js"></script>
+    <script defer src="/discover.js"></script>
     <script defer src="/app.js"></script>
   </head>
   <body>
@@ -27,16 +33,22 @@
       <div class="wrap bar">
         <a class="brand" href="/"><img src="/logo.svg" alt="" />Pro<em>Mart</em></a>
         <a class="back-store" href="/"><i data-lucide="arrow-left"></i>Cửa hàng</a>
-        <label class="search"
-          ><i data-lucide="search"></i
+        <div class="search product-search">
+          <i data-lucide="search"></i
           ><input
             type="search"
             id="query"
+            role="combobox"
+            aria-expanded="false"
+            aria-autocomplete="list"
+            aria-controls="matches"
+            maxlength="100"
             aria-label="Tìm sản phẩm"
             placeholder="Tìm tên sản phẩm, danh mục..."
             autocomplete="off"
-          /><kbd>/</kbd></label
-        >
+          /><kbd>/</kbd>
+          <div id="matches" role="listbox" aria-label="Gợi ý sản phẩm" hidden></div>
+        </div>
         <div class="wallet">
           <button data-do="wallet" aria-label="Ví của tôi">
             <i data-lucide="wallet"></i><span>Ví của tôi<strong id="balance" hidden></strong></span></button
