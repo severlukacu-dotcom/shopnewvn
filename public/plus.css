@@ -741,3 +741,44 @@ html[data-theme='dark'] {
     gap: 4px;
   }
 }
+.layout-off {
+  display: none !important;
+}
+#benefits,
+.promo-card {
+  background: #e4f8f2;
+  color: #075947;
+  border-radius: 14px;
+  padding: 14px 18px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#benefits,
+#benefits span:first-child,
+#benefits button,
+.promo-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#benefits {
+  justify-content: space-between;
+  margin: 16px 0 24px;
+}
+#benefits button {
+  color: inherit;
+}
+.promo-card {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.promo-card small {
+  color: inherit;
+}
+[data-theme='dark'] :is(#benefits, .promo-card) {
+  background: #143b3b;
+  color: #9af8d5;
+}

@@ -98,7 +98,9 @@ function identity(db, env, secure) {
           p.code +
           ' với số tiền ' +
           p.amount.toLocaleString('vi-VN') +
-          'đ. Vào trang tài khoản ProMart để kiểm tra chi tiết. Không cung cấp mật khẩu hay OTP cho bất kỳ ai.',
+          'đ.' +
+          (p.bonus ? ' Thưởng nạp ví ' + p.bonus.toLocaleString('vi-VN') + 'đ.' : '') +
+          ' Vào trang tài khoản ProMart để kiểm tra chi tiết. Không cung cấp mật khẩu hay OTP cho bất kỳ ai.',
         'paid-' + p.code,
       )
   }
@@ -317,7 +319,10 @@ function identity(db, env, secure) {
           if (user) {
             if (user.google_id !== sub && (!link || user.google_id)) throw Error()
             await tx.update('users', { email }, { google_id: sub, verified: 1 })
-          } else await tx.insert('users', { email, ...creds, ...consent, google_id: sub, verified: 1 })
+          } else {
+            await tx.insert('users', { email, ...creds, ...consent, google_id: sub, verified: 1 })
+            await require('./offers').welcome(tx, email)
+          }
           const info = await login(tx, req, false, email)
           if (req.sessionToken) await tx.remove('sessions', { token: req.sessionToken })
           await tx.insert('sessions', {

@@ -1,3 +1,4 @@
+const supply = require('./supply')
 const defaults = require('./products')
 const { ShopError } = require('./database')
 
@@ -151,6 +152,7 @@ async function catalog(db, fulfillment, initialStock) {
           version,
           reserved,
           cost,
+          supplier,
           source,
           rights,
           valid_to,
@@ -171,6 +173,7 @@ async function catalog(db, fulfillment, initialStock) {
             ...(admin
               ? {
                   cost,
+                  supplier: supplier || null,
                   source: source || '',
                   rights: rights || 'legacy',
                   valid_to,
@@ -217,6 +220,7 @@ async function catalog(db, fulfillment, initialStock) {
     }
   }
   function install(app) {
+    supply.install(app, db, fields, fulfillment)
     app.post('/api/admin/products', async (req, res) => {
       const values = fields(req.body)
       if (req.role === 'catalog') values.rights = 'pending'
@@ -224,12 +228,14 @@ async function catalog(db, fulfillment, initialStock) {
       try {
         const id = await db.transaction(async (tx) => {
           const next = (await tx.rows('products')).reduce((n, p) => Math.max(n, p.id + 1), 0)
+          values.supplier = req.role === 'owner' ? await supply.supplier(tx, req.body.supplier) : null
           await checkFamily(tx, values, next)
           const stock =
             values.delivery === 'auto'
               ? await fulfillment.importUnits(tx, next, req.body.units)
               : values.stock
           await tx.insert('products', { id: next, version: 1, reserved: 0, ...values, stock })
+          await supply.record(tx, next, values, stock, req.admin)
           return next
         })
         res.status(201).json({ id })
@@ -266,6 +272,12 @@ async function catalog(db, fulfillment, initialStock) {
           values.rights = 'pending'
         if (current.rights && current.rights !== 'legacy' && values.rights === 'legacy')
           throw new ShopError(400, 'Cần xác minh quyền phân phối.')
+        values.supplier = current.supplier || null
+        if (req.role === 'owner' && req.body.supplier !== undefined) {
+          values.supplier = await supply.supplier(tx, req.body.supplier, current.supplier)
+          if (values.supplier !== (current.supplier || null) && values.rights === 'legacy')
+            values.rights = 'pending'
+        }
         await checkFamily(tx, values, id)
         if (
           (await tx.rows('products', { family: id })).some(
@@ -277,7 +289,13 @@ async function catalog(db, fulfillment, initialStock) {
           throw new ShopError(409, 'Sản phẩm đang được giữ cho đơn chờ thanh toán. Chưa thể đổi cách giao.')
         const stock =
           values.delivery === 'auto' ? await fulfillment.importUnits(tx, id, req.body.units) : values.stock
-        return tx.update('products', { id, version }, { ...values, stock, version: version + 1 })
+        const added = Math.max(0, stock - current.stock)
+        if (added && values.supplier) await supply.supplier(tx, values.supplier)
+        if (added || values.cost !== (current.cost ?? null) || values.supplier !== (current.supplier || null))
+          await supply.record(tx, id, values, added, req.admin)
+        if (!(await tx.update('products', { id, version }, { ...values, stock, version: version + 1 })))
+          throw new ShopError(409, 'Kho vừa thay đổi. Vui lòng tải lại.')
+        return true
       })
       if (!changes) throw new ShopError(409, 'Sản phẩm hoặc tồn kho đã thay đổi. Hãy tải lại trước khi sửa.')
       res.json({ id })

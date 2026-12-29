@@ -13,6 +13,14 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY, email TEXT, subject TEXT, body TEXT, attempts INTEGER, due INTEGER);
     CREATE TABLE IF NOT EXISTS provider_settings(id INTEGER PRIMARY KEY, payload TEXT NOT NULL, updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY, secret TEXT, expires INTEGER, attempts INTEGER);
+    CREATE TABLE IF NOT EXISTS campaigns(id TEXT PRIMARY KEY,name TEXT,percent INTEGER,minimum INTEGER,cap INTEGER,starts INTEGER,ends INTEGER,enabled INTEGER);
+    CREATE TABLE IF NOT EXISTS suppliers(id TEXT PRIMARY KEY,name TEXT,contact TEXT,note TEXT,active INTEGER,version INTEGER);
+    CREATE TABLE IF NOT EXISTS purchases(id TEXT PRIMARY KEY,supplier TEXT,product INTEGER,cost INTEGER,quantity INTEGER,created INTEGER,actor TEXT);
+    CREATE TABLE IF NOT EXISTS imports(id TEXT PRIMARY KEY,created INTEGER,actor TEXT);
+    CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY,payload TEXT,updated INTEGER);
+    CREATE TABLE IF NOT EXISTS traffic_links(id INTEGER PRIMARY KEY, visitor TEXT,expires INTEGER);
+    CREATE TABLE IF NOT EXISTS traffic(id TEXT PRIMARY KEY,created INTEGER,seen INTEGER,expires INTEGER);
+    CREATE INDEX IF NOT EXISTS traffic_time ON traffic(created);
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY, salt TEXT, hash TEXT);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,email TEXT,expires INTEGER);
@@ -92,6 +100,12 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
   )
     db.exec("ALTER TABLE products ADD COLUMN delivery TEXT NOT NULL DEFAULT 'manual'")
   for (const [table, column, type] of [
+    ['products', 'supplier', 'TEXT'],
+    ['users', 'gift', 'TEXT'],
+    ['vouchers', 'welcome', 'INTEGER'],
+    ['payments', 'bonus', 'INTEGER'],
+    ['payments', 'campaign', 'TEXT'],
+    ['traffic', 'converted', 'INTEGER'],
     ['users', 'blocked', 'INTEGER'],
     ['users', 'photo', 'TEXT'],
     ['users', 'verified', 'INTEGER'],
@@ -228,6 +242,23 @@ function sqliteStore(db) {
           "SELECT * FROM payments WHERE method='payos' AND status=? AND created<? ORDER BY created LIMIT 50",
         )
         .all(status, before)
+    },
+    latestPayos() {
+      return db
+        .prepare(
+          "SELECT code,link_id,amount FROM payments WHERE method='payos' AND link_id IS NOT NULL ORDER BY created DESC LIMIT 1",
+        )
+        .get()
+    },
+    stats(since) {
+      return [
+        db.prepare('SELECT converted,created,seen FROM traffic WHERE created>=?').all(since - 86400000),
+        db
+          .prepare(
+            "SELECT p.paid_at,p.order_id,p.amount,p.bonus,o.cost FROM payments p LEFT JOIN orders o ON o.id=p.order_id WHERE p.status='paid' AND p.paid_at>=?",
+          )
+          .all(since),
+      ]
     },
     ping() {
       db.prepare('SELECT 1').get()

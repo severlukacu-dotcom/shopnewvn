@@ -140,3 +140,25 @@ Khi một trong ba biến có giá trị khác `UNSET` hoặc chuỗi rỗng, c�
 ## Kiểm thử
 
 Đặt `TEST_MONGO_URI` trỏ tới MongoDB replica set dành riêng cho kiểm thử để kiểm tra giao dịch MongoDB. Mỗi bài kiểm thử tạo và xóa cơ sở dữ liệu riêng có tên ngẫu nhiên. Khi không đặt biến này, `npm test` chạy bằng SQLite trong bộ nhớ và SDK chính thức `@payos/node` với kết nối giả lập có chữ ký. Không dùng khóa thật và không phát sinh giao dịch thật. Bộ kiểm thử bao gồm phân quyền, hạn mức, ký và kiểm tra thông báo, xử lý gửi lại, thanh toán đồng thời, lỗi mất kết nối và hoàn tác khi không ghi được sổ ví.
+
+## Vận hành cửa hàng trong Admin
+
+Đăng nhập tài khoản chủ tại `/admin`. Các công cụ dưới đây chỉ dành cho chủ shop. Khi cập nhật, các chương trình ưu đãi và bảo trì đều tắt. Các đơn, khóa tích hợp và kho cũ được giữ lại.
+
+### Số liệu và hệ thống
+
+- **Hiệu quả bán hàng** tự cập nhật sau mỗi 15 giây khi trang đang hiển thị. Chọn hôm nay, 7 ngày hoặc 30 ngày theo giờ Việt Nam. Chạm một cột để xem số liệu ngày đó. Doanh thu tính theo giá thực thu của đơn đã trả, không cộng tiền nạp. Lãi gộp trừ giá vốn chốt lúc tạo đơn, loại đơn thiếu vốn và hiển thị số đơn bị loại. Thưởng nạp được báo riêng, chưa trừ thuế, phí hay chi phí khác.
+- **Đang xem** ước tính số trình duyệt báo hoạt động trong 60 giây. Trang hiển thị gửi tín hiệu mỗi 25 giây. Tỷ lệ chuyển đổi đo lượt có ít nhất một đơn trả tiền trên tổng lượt theo dõi, mỗi trình duyệt tính một lượt mỗi ngày. Lượt được tính theo ngày vào trang, doanh thu theo ngày thanh toán. Dữ liệu truy cập bắt đầu từ bản cập nhật này. Thiết bị bật Do Not Track, Global Privacy Control hoặc chặn lưu trữ không được tính. Bảng tạm được dọn sau tối đa 32 ngày khi dịch vụ chạy, không đưa vào bản sao lưu. Liên kết với giao dịch được bỏ sau khi xử lý xong.
+- **Hệ thống** đo phản hồi của cơ sở dữ liệu, đọc và xác minh chữ ký giao dịch payOS gần nhất, làm mới quyền Gmail và kiểm tra phạm vi gửi thư. Không gửi email, tạo giao dịch hay thay đổi trạng thái đơn. Nếu chưa có giao dịch payOS, màn hình ghi rõ chưa kiểm tra được. Với Resend, kiểm tra gửi thực tế trong mục Kết nối.
+
+### Hàng hóa
+
+1. Trong **Nhà cung cấp**, tạo hồ sơ, rồi liên kết khi thêm hoặc sửa sản phẩm. Theo dõi 250 lần nhập hoặc thay đổi giá vốn và nguồn cấp gần nhất từ khi bật tính năng. Giá vốn mới áp dụng cho đơn tạo sau đó, không tính bình quân tồn kho.
+2. Trong **Nhập Excel**, tải mẫu `/ProMart-nhap-kho.xlsx`. Điền trang đầu, giữ nguyên tiêu đề. Hướng dẫn ở trang thứ hai. Giới hạn 100 dòng, tệp 1 MB và 50 mã giao cho mỗi sản phẩm. Trình duyệt đọc Excel, hiển thị bản xem trước và gửi các dòng khi xác nhận.
+3. Để trống ID để tạo sản phẩm ẩn chờ duyệt. Để cộng kho, nhập ID sản phẩm (kể cả 0), số lượng thêm và giá vốn nếu đổi. Kho tự động phải có mã hợp lệ, mỗi mã một dòng trong cùng ô. Cả lô được ghi trong một giao dịch, lỗi ở một dòng sẽ hủy toàn bộ. Cất giữ hoặc xóa tệp có mã giao một cách an toàn.
+
+### Khuyến mãi và trang chủ
+
+- **Thưởng nạp ví** cho phép đặt lịch, ngưỡng, phần trăm và số tiền thưởng tối đa mỗi lần. Khi nhiều chương trình cùng hiệu lực, lấy số tiền thưởng cao nhất. Mức thưởng chốt lúc tạo QR, cộng cùng tiền nạp đúng một lần khi thanh toán được xác nhận.
+- **Voucher → Tạo voucher → Tự tặng cho khách mới đăng ký** áp dụng cho đăng ký bằng mật khẩu và Google trong thời gian chạy. Mỗi tài khoản nhận mã được dùng một lần, còn phụ thuộc hạn, đơn tối thiểu và tổng lượt. Đơn chờ thanh toán giữ mã, giao dịch bị hủy hoặc hết hạn trả lại lượt. Tắt mã cũ hoặc chọn lịch khác trước khi bật mã chào mừng mới.
+- **Bố cục, SEO & bảo trì** cho phép đổi thứ tự, ẩn khối phụ, chỉnh số cột máy tính, tiêu đề, mô tả, ảnh chia sẻ và thông báo bảo trì. Dùng ảnh tỉ lệ 1200 × 630. Mạng xã hội có thể lưu ảnh cũ trong bộ nhớ đệm. Chế độ bảo trì trả HTTP 503 tại trang chủ và chặn giao dịch mới, giữ tài khoản, hỗ trợ, Admin, webhook, kiểm tra và đối soát giao dịch đang chờ.

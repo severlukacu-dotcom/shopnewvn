@@ -74,6 +74,7 @@ async function loadShop() {
   duration.value = previous
   if (duration.selectedIndex === -1) duration.selectedIndex = 0
   recentProducts()
+  showBenefits()
   render()
 }
 function syncHeader() {
@@ -340,6 +341,7 @@ function checkout(items, cartOrder, resume = false) {
   show(
     'Thanh toán',
     `${lines(items, false)}
+    ${shop.gift ? `<button type="button" id="useGift" class="promo-card">${escapeText(giftText(shop.gift))} · Dùng ngay</button>` : ''}
     <div class="coupon"><label class="search">${icon('ticket-percent')}<input id="voucher" placeholder="Nhập mã giảm giá" aria-label="Mã giảm giá" maxlength="24"></label><button type="button" class="outline" id="applyVoucher">Áp dụng</button></div>
     <small id="discountInfo" aria-live="polite"></small>
     <hr><div class="row">Tổng thanh toán<b id="finalTotal" class="price">${money(amount)}</b></div>
@@ -406,6 +408,12 @@ function checkout(items, cartOrder, resume = false) {
     update()
   })
   update()
+  if ($('#useGift'))
+    $('#useGift').onclick = () => {
+      if ($('#voucher').readOnly) $('#applyVoucher').click()
+      $('#voucher').value = shop.gift.id
+      $('#applyVoucher').click()
+    }
   if (resume && checkoutVoucher) {
     $('#voucher').value = checkoutVoucher
     $('#applyVoucher').click()
@@ -444,6 +452,7 @@ function topup(amount = 100000, resume = false) {
     <form id="topup">
       <label>Số tiền nạp (VNĐ)<input name="amount" type="number" required inputmode="numeric" min="10000" max="10000000" step="1" value="${Math.min(10000000, amount)}"></label>
       <div class="presets">${[50000, 100000, 200000, 300000, 500000, 1000000].map((value) => `<button type="button" data-do="amount" data-id="${value}">${money(value)}</button>`).join('')}</div>
+      <div id="bonusPreview" aria-live="polite"></div>
       <small>Mỗi lần nạp từ 10.000đ đến 10.000.000đ.</small>
       <div class="choice">${icon('qr-code')}<span>Chuyển khoản ngân hàng<small>Quét VietQR qua payOS</small></span>${icon('circle-check')}</div>
       <small>${shop.demo ? 'Không nạp tiền thật trên bản dùng thử.' : shop.payos ? 'Tiền sẽ được cộng vào ví sau khi payOS xác nhận.' : 'Cửa hàng chưa kết nối payOS. Chưa thể nhận tiền nạp.'}</small>
@@ -451,7 +460,9 @@ function topup(amount = 100000, resume = false) {
     </form><button data-do="${resume ? 'resume' : 'wallet'}">${resume ? 'Quay lại thanh toán' : 'Xem lịch sử ví'}</button>`,
   )
   const form = $('#topup')
+  let expectedBonus = 0
   form.oninput = () => {
+    expectedBonus = previewBonus(form.elements.amount.valueAsNumber)
     for (const b of form.querySelectorAll('.presets button'))
       b.classList.toggle('selected', +b.dataset.id === form.elements.amount.valueAsNumber)
   }
@@ -459,7 +470,7 @@ function topup(amount = 100000, resume = false) {
   form.onsubmit = (e) => {
     e.preventDefault()
     submitPayment(
-      { kind: 'topup', method: 'payos', amount: form.elements.amount.valueAsNumber },
+      { kind: 'topup', method: 'payos', expectedBonus, amount: form.elements.amount.valueAsNumber },
       false,
       resume,
     )
@@ -479,7 +490,7 @@ async function submitPayment(data, cartOrder, resume = false) {
   const key = sessionStorage.getItem(storageKey) || requestKey()
   sessionStorage.setItem(storageKey, key)
   try {
-    const p = await api('payments', { ...data, key, terms: shop.terms })
+    const p = await api('payments', { ...data, key, terms: shop.terms, visit: visitKey() })
     sessionStorage.removeItem(storageKey)
     if (cartOrder && ['paid', 'pending'].includes(p.status)) {
       for (const [id, q] of Object.entries(data.cart)) {
@@ -538,6 +549,7 @@ function paymentView(p) {
     <div class="result">
       ${paid ? icon('circle-check-big') : ''}
       <b>${money(p.amount)}</b>
+      ${p.bonus ? `<small>${escapeText(p.campaign)} · Thưởng ${money(p.bonus)} · ${p.status === 'paid' ? 'Đã cộng' : 'Nếu thành công, ví nhận'} ${money(p.amount + p.bonus)}</small>` : ''}
       <small>${p.method === 'wallet' ? 'Ví ProMart' : 'Chuyển khoản qua payOS'}</small>
     </div>
     ${
@@ -606,7 +618,7 @@ async function wallet() {
         .map(
           (p) => `<button class="row history" data-do="payment" data-id="${p.code}">
       <span>${p.orderId ? 'Thanh toán đơn' : 'Nạp tiền'}<small>${dateText(p.created)} · #${p.code}</small></span>
-      <span>${p.status === 'paid' ? (p.orderId ? '−' : '+') : ''}${money(p.amount)}${badge(p.status, p.status === 'paid' ? 'Thành công' : null)}</span>
+      <span>${p.status === 'paid' ? (p.orderId ? '−' : '+') : ''}${money(p.amount + ((p.status === 'paid' && p.bonus) || 0))}${p.bonus ? '<small>Thưởng ' + money(p.bonus) + '</small>' : ''}${badge(p.status, p.status === 'paid' ? 'Thành công' : null)}</span>
     </button>`,
         )
         .join('') || '<small>Chưa có giao dịch nào.</small>'
@@ -895,7 +907,9 @@ document.addEventListener('click', async (e) => {
   }
 })
 async function start() {
+  storeLayout()
   await loadShop()
+  startVisits()
   api('storefront')
     .then((info) => {
       $('#sellerInfo').textContent = [

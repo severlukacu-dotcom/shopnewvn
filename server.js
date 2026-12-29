@@ -1,3 +1,5 @@
+const traffic = require('./traffic')
+const offers = require('./offers')
 const commerce = require('./commerce')
 const { identity, audit } = require('./identity')
 const storefront = require('./storefront')
@@ -36,6 +38,8 @@ async function createApp(db, gateway, env = process.env) {
     await db.ping()
     res.json({ ok: true })
   })
+  const site = require('./site')(db, env)
+  site.installPublic(app)
   app.get('/tai-khoan', (_, res) => {
     res.set({ 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' })
     res.sendFile(__dirname + '/public/index.html')
@@ -44,6 +48,7 @@ async function createApp(db, gateway, env = process.env) {
   app.get('/chinh-sach', (req, res) => res.sendFile(__dirname + '/public/policies.html'))
   app.get(['/admin', '/admin.html'], (_, res, next) => {
     res.set('X-Robots-Tag', 'noindex, nofollow')
+    res.set('Content-Security-Policy', res.get('Content-Security-Policy') + "; worker-src 'self' blob:")
     next()
   })
   app.get('/admin', (req, res) => res.sendFile(__dirname + '/public/admin.html'))
@@ -52,7 +57,8 @@ async function createApp(db, gateway, env = process.env) {
   app.use('/fonts', express.static(__dirname + '/node_modules/@fontsource/be-vietnam-pro'))
   app.get('/lucide.js', (req, res) => res.sendFile(__dirname + '/node_modules/lucide/dist/umd/lucide.min.js'))
   // Allow admin batches and multi-item checkouts with per-product license conditions.
-  app.use('/api/admin/design', express.json({ limit: '8mb' }))
+  app.use(['/api/admin/design', '/api/admin/site'], express.json({ limit: '8mb' }))
+  app.use('/api/admin/import', express.json({ limit: '2mb' }))
   app.use('/api/photo', express.json({ limit: '2mb' }))
   app.use(['/api/admin/products', '/api/payments'], express.json({ limit: '256kb' }))
   app.use('/api', express.json({ limit: '16kb' }), (req, res, next) => {
@@ -75,6 +81,8 @@ async function createApp(db, gateway, env = process.env) {
       next()
     },
   )
+  traffic.installPublic(app, db)
+  site.guard(app)
   config.receipt = access.receipt
   installAuth(app, db, secure, access)
   access.installPublic(app)
@@ -93,25 +101,48 @@ async function createApp(db, gateway, env = process.env) {
 
   const backup = require('./backup')(env)
   app.locals.sweep = async () => {
-    await Promise.all([pay.sweep(), access.flush(), backup.run()])
+    await Promise.all([
+      pay.sweep(),
+      access.flush(),
+      backup.run(),
+      db.cleanSessions('traffic'),
+      db.cleanSessions('traffic_links'),
+    ])
   }
   app.locals.backup = backup
   const newest = (a, b) => b.created - a.created
   async function transactions(filter = {}) {
     return (await db.rows('payments', filter))
       .sort(newest)
-      .map(({ code, email, amount, order_id, method, status, created, paid_at, terms, accepted }) => ({
-        code,
-        email,
-        amount,
-        orderId: order_id,
-        method,
-        status,
-        created,
-        paidAt: paid_at,
-        terms,
-        accepted,
-      }))
+      .map(
+        ({
+          code,
+          email,
+          amount,
+          order_id,
+          method,
+          status,
+          created,
+          paid_at,
+          terms,
+          accepted,
+          bonus,
+          campaign,
+        }) => ({
+          bonus: bonus || 0,
+          campaign: campaign || null,
+          code,
+          email,
+          amount,
+          orderId: order_id,
+          method,
+          status,
+          created,
+          paidAt: paid_at,
+          terms,
+          accepted,
+        }),
+      )
   }
   async function orders(filter, txs) {
     const chats = await storefront.conversations(db, filter)
@@ -134,10 +165,19 @@ async function createApp(db, gateway, env = process.env) {
     })
   }
   app.get('/api/shop', async (req, res) => {
-    const [items, balance] = await Promise.all([products.list(), req.email ? db.balance(req.email) : 0])
+    const [{ maintenance }, items, balance, programs, gift] = await Promise.all([
+      site.read(),
+      products.list(),
+      req.email ? db.balance(req.email) : 0,
+      offers.programs(db),
+      offers.availableGift(db, req.email),
+    ])
     res.json({
       terms: policy.version,
-      products: await commerce.catalogStats(db, items),
+      programs,
+      gift,
+      maintenance,
+      products: maintenance ? [] : await commerce.catalogStats(db, items),
       connections: access.ready,
       serverTime: Date.now(),
       demo: config.demo,
@@ -188,6 +228,10 @@ async function createApp(db, gateway, env = process.env) {
     }
     next()
   })
+  traffic.installAdmin(app, db)
+  offers.install(app, db)
+  require('./monitor')(app, db, config, access.providers)
+  site.installAdmin(app)
   access.installAdmin(app)
   commerce.installAdmin(app, db)
   storefront.installAdmin(app, db)
@@ -231,11 +275,14 @@ async function createApp(db, gateway, env = process.env) {
       cases,
       design: theme,
       vouchers,
+      campaigns: owner ? await db.rows('campaigns') : [],
+      suppliers: owner ? await db.rows('suppliers') : [],
       staff: staff.filter((a) => a.role).map(({ email, role, factor }) => ({ email, role, mfa: !!factor })),
       log: log.sort(newest).slice(0, 150),
       storefront: await storefront.profile(db),
       payos: config.enabled(),
       settings: owner ? config.info() : {},
+      site: owner ? await site.read() : undefined,
       products: items,
       logos: products.logos,
       categories: products.categories,

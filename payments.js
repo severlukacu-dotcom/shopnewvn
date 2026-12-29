@@ -5,6 +5,8 @@ const { ShopError } = require('./database')
 const { customer, limit } = require('./auth')
 const { profile } = require('./storefront')
 const { agreement } = require('./policy')
+const traffic = require('./traffic')
+const { topupGift } = require('./offers')
 const { discount } = require('./commerce')
 const { recipients } = require('./delivery')
 
@@ -99,6 +101,7 @@ function payments(db, settings, catalog) {
     if (status !== 'review' && status !== 'paid' && !['pending', 'creating'].includes(p.status)) return
     const now = Date.now()
     if (p.order_id) {
+      if (status !== 'review') await traffic.settle(tx, p.code, status === 'paid')
       let state = {
         paid: 'Đã thanh toán',
         cancelled: 'Đã hủy',
@@ -112,6 +115,7 @@ function payments(db, settings, catalog) {
         await catalog.adjust(tx, items, status === 'paid' ? 'sell' : 'release', p.order_id)
         if (status !== 'paid' && order.voucher) {
           const row = await tx.one('vouchers', { id: order.voucher })
+          if (row?.welcome) await tx.update('users', { email: p.email }, { gift: order.voucher })
           if (row?.used) await tx.update('vouchers', { id: order.voucher }, { used: row.used - 1 })
         }
         if (status === 'paid' && items.every((item) => item.delivery === 'auto')) state = 'Hoàn tất'
@@ -132,7 +136,7 @@ function payments(db, settings, catalog) {
       await tx.insert('wallet_entries', {
         code: p.code,
         email: p.email,
-        delta: p.order_id ? -p.amount : p.amount,
+        delta: p.order_id ? -p.amount : p.amount + (p.bonus || 0),
         created: now,
       })
     }
@@ -168,6 +172,7 @@ function payments(db, settings, catalog) {
         }
         return { code: old.code }
       }
+      await require('./site').check(tx)
       const consent = agreement(data)
       const { amount: subtotal, items } = quote(
         data,
@@ -175,7 +180,7 @@ function payments(db, settings, catalog) {
         email,
       )
       if (!items && data.voucher) throw new ShopError(400, 'Mã giảm giá chỉ áp dụng cho đơn hàng.')
-      const price = await discount(tx, data.voucher, subtotal, true)
+      const price = await discount(tx, data.voucher, subtotal, true, email)
       const { amount } = price
       if (data.amount !== amount)
         throw new ShopError(409, 'Giá đã thay đổi. Vui lòng xem lại trước khi thanh toán.')
@@ -186,6 +191,10 @@ function payments(db, settings, catalog) {
         throw new ShopError(409, 'Số dư không đủ. Vui lòng nạp thêm tiền.')
       const code = randomInt(100000000000, 1000000000000)
       const now = Date.now()
+      const { bonus, campaign } = items ? { bonus: 0, campaign: null } : await topupGift(tx, amount, now)
+      if (!items && data.expectedBonus !== undefined && bonus !== data.expectedBonus)
+        throw new ShopError(409, 'Ưu đãi nạp vừa thay đổi. Tải lại trang và kiểm tra mức thưởng.')
+      if (items) await traffic.link(tx, code, data.visit, now)
       const orderId = items ? randomUUID() : null
       if (items) {
         let cost = 0
@@ -212,6 +221,8 @@ function payments(db, settings, catalog) {
         code,
         email,
         request_key: key,
+        bonus,
+        campaign,
         ...consent,
         order_id: orderId,
         method,
@@ -290,6 +301,8 @@ function payments(db, settings, catalog) {
     return {
       code,
       instant: !!received,
+      bonus: p.bonus || 0,
+      campaign: p.campaign || null,
       orderId: order_id,
       method,
       amount,

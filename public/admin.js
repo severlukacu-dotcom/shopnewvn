@@ -128,7 +128,7 @@ async function dashboard() {
   const paid = data.transactions.filter((p) => p.status === 'paid')
   const revenue = paid.filter((p) => p.orderId).reduce((n, p) => n + p.amount, 0)
   const metrics = [
-    ['Doanh thu đơn hàng', money(revenue), 'chart-no-axes-combined', 'orders', ''],
+    ['Doanh thu từ đầu', money(revenue), 'chart-no-axes-combined', 'orders', ''],
     ['Đơn chờ giao', data.orders.filter(pending).length, 'package', 'orders', 'Chờ giao'],
     [
       'Sản phẩm hết hàng',
@@ -202,6 +202,7 @@ async function dashboard() {
       $('.panel').scrollIntoView({ block: 'nearest' })
     }
   management()
+  livePanel()
   table()
   if (data.role === 'owner' && /^#ket-noi(?:-[a-z]+)?$/.test(location.hash)) {
     const result = location.hash.slice('#ket-noi-'.length)
@@ -271,7 +272,7 @@ function table() {
   const cells = rows.map((r) => {
     if (tab === 'products')
       return [
-        `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>${r.months} tháng · ${r.delivery === 'auto' ? 'Tự động' : 'Theo email'}</small></div></div>`,
+        `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>#${r.id} · ${r.months} tháng · ${r.delivery === 'auto' ? 'Tự động' : 'Theo email'}</small></div></div>`,
         escapeText(r.category),
         `<b>${money(r.price)}</b>${r.old > r.price ? `<small><del>${money(r.old)}</del></small>` : ''}`,
         `<b class="stock-value">${r.stock.toLocaleString('vi-VN')}</b>${r.reserved ? '<small>Đang giữ ' + r.reserved + '</small>' : ''}`,
@@ -314,7 +315,7 @@ function table() {
       return [
         details,
         (r.orderId ? 'Mua hàng' : 'Nạp ví') + ' · ' + method,
-        money(r.amount),
+        money(r.amount) + (r.bonus ? '<small>Thưởng ' + money(r.bonus) + '</small>' : ''),
         badge(r.status),
         check,
       ]

@@ -22,7 +22,8 @@ const productExtra = (p) => `
  ${adminField('Kết thúc', 'sale_end', localTime(p?.sale_end), 'datetime-local')}
  <small>Theo giờ máy của bạn. Xóa giá ưu đãi để dừng chương trình.</small></details>
  <div class="hint"><b>Nguồn cấp và quyền phân phối</b>
- ${adminField('Nhà cung cấp hoặc số hợp đồng (nội bộ)', 'source', p?.source, 'text', 'maxlength="400"')}
+ ${supplierField(p?.supplier)}
+ ${adminField('Nguồn hoặc số hợp đồng (nội bộ)', 'source', p?.source, 'text', 'maxlength="400"')}
  <label>Trạng thái<select name="rights">${Object.entries({
    ...(p && (!p.rights || p.rights === 'legacy') ? { legacy: 'Chưa rà soát · giữ trạng thái cũ' } : {}),
    pending: 'Chờ xác minh · ngừng bán',
@@ -36,6 +37,7 @@ const productExtra = (p) => `
  <small>Chỉ xác nhận khi có chứng từ. Cần nhập nguồn cấp và điều kiện cấp phép. Không đưa mật khẩu vào đây.</small></div>`
 function extraValues(f) {
   return {
+    ...(f.supplier !== undefined ? { supplier: f.supplier || null } : {}),
     family: f.family === '' ? null : +f.family,
     cost: f.cost === '' ? null : +f.cost,
     sale_price: f.sale_price ? +f.sale_price : null,
@@ -85,7 +87,7 @@ function reports() {
 function vouchers() {
   adminModal(
     'Mã giảm giá',
-    `<button class="primary" id="createCode">Tạo voucher</button>${data.vouchers.map((v, i) => `<button class="outline line-button" data-edit-code="${i}"><span>${escapeText(v.id)} · ${v.kind === 'percent' ? v.amount + '%' : money(v.amount)}<small>${v.used}/${v.capacity} lượt · ${v.enabled ? 'Đến ' + dateText(v.ends) : 'Đã tắt'}</small></span>${icon('pencil')}</button>`).join('')}`,
+    `<button class="primary" id="createCode">Tạo voucher</button>${data.vouchers.map((v, i) => `<button class="outline line-button" data-edit-code="${i}"><span>${escapeText(v.id)} · ${v.kind === 'percent' ? v.amount + '%' : money(v.amount)}<small>${v.welcome ? 'Khách mới · ' : ''}${v.used}/${v.capacity} lượt · ${v.enabled ? 'Đến ' + dateText(v.ends) : 'Đã tắt'}</small></span>${icon('pencil')}</button>`).join('')}`,
   )
   $('#createCode').onclick = () => editVoucher()
   for (const b of editor.querySelectorAll('[data-edit-code]'))
@@ -102,6 +104,8 @@ function editVoucher(v) {
  ${adminField('Tổng lượt dùng', 'capacity', v?.capacity ?? 1, 'number', 'required min="1"')}
  ${adminField('Bắt đầu', 'starts', localTime(v?.starts || Date.now()), 'datetime-local', 'required')}
  ${adminField('Kết thúc', 'ends', localTime(v?.ends || Date.now() + 7 * 86400000), 'datetime-local', 'required')}
+ ${v ? (v.welcome ? '<b>Quà mở tài khoản</b>' : '') : checkField('Tự tặng cho khách mới đăng ký', 'welcome', false)}
+ <small>Quà chào mừng áp dụng một lần mỗi tài khoản đăng ký trong thời gian chạy, kể cả qua Google. Không đổi được nhóm nhận sau khi tạo.</small>
  ${checkField('Cho phép áp dụng', 'enabled', v ? v.enabled : true)}
  <small>Đơn chờ thanh toán giữ một lượt. Mỗi đơn dùng một mã, áp dụng sau Flash Sale. Chia sẻ mã qua banner hoặc trực tiếp với khách.</small>`,
     'Lưu voucher',
@@ -113,6 +117,7 @@ function editVoucher(v) {
         capacity: +f.capacity,
         starts: asTime(f.starts),
         ends: asTime(f.ends),
+        welcome: v ? !!v.welcome : !!f.welcome,
         enabled: f.enabled === 'on',
       })
       return 'Đã lưu voucher.'
@@ -293,6 +298,11 @@ function management() {
   const owner = data.role === 'owner'
   const tools = {
     reports: ['Báo cáo', 'chart-column', reports],
+    suppliers: ['Nhà cung cấp', 'truck', supplierList],
+    excel: ['Nhập Excel', 'sheet', importSheet],
+    campaigns: ['Thưởng nạp ví', 'gift', campaignList],
+    site: ['Bố cục, SEO & bảo trì', 'panels-top-left', siteEditor],
+    health: ['Hệ thống', 'activity', systemHealth],
     vouchers: ['Voucher', 'ticket-percent', vouchers],
     design: ['Giao diện', 'palette', designEditor],
     claims: ['Bảo hành · ' + data.cases.filter((c) => c.state !== 'closed').length, 'shield-check', claims],

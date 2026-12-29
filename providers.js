@@ -275,6 +275,24 @@ function providers(db, env, { seal, open, tag, secure, authenticate }) {
       return redirect('error')
     }
   }
-  return { ready, refresh, status, customerClient, clientId: () => google?.id, send, installAdmin, finish }
+  async function checkGmail() {
+    const client = customerClient()
+    client.setCredentials({ refresh_token: mail.refresh })
+    const { token } = await client.getAccessToken()
+    if (!token) throw Error()
+    const info = await client.getTokenInfo(token)
+    if (!info.scopes.includes(gmailScope)) throw Error()
+  }
+  return {
+    checkGmail,
+    ready,
+    refresh,
+    status,
+    customerClient,
+    clientId: () => google?.id,
+    send,
+    installAdmin,
+    finish,
+  }
 }
 module.exports = providers

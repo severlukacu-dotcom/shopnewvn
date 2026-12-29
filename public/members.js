@@ -88,7 +88,12 @@ function inboxItems({ purchases, member, purse }) {
   for (const p of purse.history.filter((p) => p.status === 'paid' && !p.orderId))
     items.push({
       title: 'Nạp tiền thành công',
-      body: '+' + money(p.amount) + ' · #' + p.code,
+      body:
+        '+' +
+        money(p.amount + (p.bonus || 0)) +
+        (p.bonus ? ' (gồm thưởng ' + money(p.bonus) + ')' : '') +
+        ' · #' +
+        p.code,
       at: p.paidAt || p.created,
       tab: 'giao-dich',
     })

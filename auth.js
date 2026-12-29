@@ -134,6 +134,7 @@ function installAuth(app, db, secure, identity) {
               hash: key.toString('hex'),
               ...(admin ? {} : agreement(req.body)),
             })
+            if (!admin) await require('./offers').welcome(tx, email)
           } else if (
             !user ||
             !timingSafeEqual(key, Buffer.from(user.hash, 'hex')) ||

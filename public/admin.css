@@ -772,3 +772,207 @@ tbody tr:hover {
 #providerForm .error {
   white-space: normal;
 }
+.insights {
+  padding: 22px 24px;
+  border-radius: 18px;
+  background: #11254e;
+  color: #f8fbff;
+  margin-bottom: 18px;
+  box-shadow: 0 8px 22px #122f6010;
+}
+.insights .insights-head,
+.insights h3,
+.layout-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.insights .insights-head h3 {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0 auto 0 0;
+  color: white;
+}
+.insights select {
+  background: #203b68;
+  border: 1px solid #506994;
+  border-radius: 10px;
+  color: white;
+  font-size: 13px;
+  padding: 9px 12px;
+}
+.insights small,
+.insights summary {
+  color: #becfec;
+  line-height: 1.6;
+  font-size: 12px;
+}
+.insights details {
+  margin-top: 16px;
+}
+.insights summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.insights details small {
+  display: block;
+  margin-top: 8px;
+}
+.live-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #54e4b4;
+  box-shadow: 0 0 0 5px #47e6ab20;
+}
+.live-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin: 19px 0;
+}
+.live-stats > div {
+  padding-left: 18px;
+  border-left: 1px solid #ffffff29;
+}
+.live-stats > div:first-child {
+  padding: 0;
+  border: none;
+}
+.live-stats strong {
+  display: block;
+  margin: 4px 0;
+  font-size: clamp(19px, 2.2vw, 28px);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.5px;
+}
+.live-chart {
+  background: #08193577;
+  border-radius: 12px;
+  padding: 16px 16px 10px;
+}
+.live-chart b {
+  font-size: 12px;
+  color: #e3eeff;
+  text-align: center;
+}
+.live-bars {
+  display: flex;
+  gap: clamp(2px, 1.2vw, 13px);
+  height: 76px;
+  margin-bottom: 8px;
+  background: repeating-linear-gradient(0deg, #ffffff14 0 1px, transparent 1px 25px);
+}
+.live-bars button {
+  height: 100%;
+  align-items: flex-end;
+  flex: 1;
+  min-width: 0;
+}
+.live-bars i {
+  display: block;
+  background: linear-gradient(#78bbff, #477eff);
+  width: 100%;
+  min-height: 2px;
+  border-radius: 6px 6px 0 0;
+}
+.live-bars button:is(:hover, :focus) i,
+.live-bars button:last-child i {
+  background: #55e7be;
+}
+.layout-item {
+  border-bottom: 1px solid var(--line);
+  padding: 7px 0;
+  gap: 5px;
+}
+#editor .layout-item .switch {
+  margin: 0 auto 0 0;
+  font-weight: 500;
+}
+.layout-item button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--accent);
+}
+.seo-preview {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.seo-preview img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1200/630;
+  object-fit: cover;
+}
+.seo-preview div {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+}
+#editor form > * {
+  min-width: 0;
+}
+#editor .line-button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+#editor .plan-row p {
+  white-space: pre-wrap;
+}
+#editor .plan-row .line-button {
+  margin-top: 8px;
+}
+#importInfo {
+  max-height: 285px;
+  overflow: auto;
+}
+#editor #checks {
+  display: grid;
+  gap: 12px;
+}
+@media (max-width: 760px) {
+  .insights {
+    padding: 16px;
+  }
+  .live-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .live-stats > div:nth-child(odd) {
+    padding: 0;
+    border: none;
+  }
+  .live-stats > div {
+    padding-left: 12px;
+  }
+  .insights #syncNote {
+    order: 3;
+    width: 100%;
+  }
+  .insights .insights-head h3 {
+    font-size: 14px;
+    gap: 8px;
+  }
+  .insights select {
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+  .live-chart {
+    padding: 10px;
+  }
+  .live-chart b {
+    font-size: 11px;
+  }
+  .live-chart .row {
+    justify-content: center;
+  }
+  .live-chart .row small {
+    display: none;
+  }
+}

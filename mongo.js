@@ -1,6 +1,13 @@
 const { MongoClient } = require('mongodb')
 
 const unique = {
+  campaigns: 'id',
+  suppliers: 'id',
+  purchases: 'id',
+  imports: 'id',
+  operations: 'id',
+  traffic_links: 'id',
+  traffic: 'id',
   vouchers: 'id',
   reviews: 'id',
   design: 'id',
@@ -51,6 +58,9 @@ async function mongo(uri, name) {
         { google_id: 1 },
         { unique: true, partialFilterExpression: { google_id: { $type: 'string' } } },
       )
+    await db.collection('traffic').createIndex({ created: 1 })
+    for (const name of ['traffic', 'traffic_links']) await db.collection(name).createIndex({ expires: 1 })
+    await db.collection('payments').createIndex({ status: 1, paid_at: 1 })
     await db.collection('alerts').createIndex({ email: 1, created: -1 })
     await db.collection('delivery_units').createIndex({ product: 1, state: 1 })
     await db.collection('delivery_units').createIndex({ order_id: 1, state: 1 })
@@ -140,6 +150,42 @@ async function mongo(uri, name) {
             readPreference: 'primary',
           }),
         )
+      },
+      latestPayos() {
+        return db
+          .collection('payments')
+          .findOne(
+            { method: 'payos', link_id: { $type: 'string' } },
+            { sort: { created: -1 }, projection: { _id: 0, code: 1, link_id: 1, amount: 1 } },
+          )
+      },
+      stats(since) {
+        return Promise.all([
+          db
+            .collection('traffic')
+            .find(
+              { created: { $gte: since - 86400000 } },
+              { projection: { _id: 0, converted: 1, created: 1, seen: 1 } },
+            )
+            .toArray(),
+          db
+            .collection('payments')
+            .aggregate([
+              { $match: { status: 'paid', paid_at: { $gte: since } } },
+              { $lookup: { from: 'orders', localField: 'order_id', foreignField: 'id', as: 'order' } },
+              {
+                $project: {
+                  _id: 0,
+                  paid_at: 1,
+                  order_id: 1,
+                  amount: 1,
+                  bonus: 1,
+                  cost: { $arrayElemAt: ['$order.cost', 0] },
+                },
+              },
+            ])
+            .toArray(),
+        ])
       },
       ping() {
         return db.command({ ping: 1 })

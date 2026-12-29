@@ -19,7 +19,8 @@ async function applyTheme() {
   const config = await api('design')
   document.documentElement.style.setProperty('--brand', config.color)
   if (config.title !== 'ProMart' || config.logo) {
-    document.title = document.title.replace('ProMart', config.title)
+    if (!document.querySelector('meta[property="og:title"]'))
+      document.title = document.title.replace('ProMart', config.title)
     document.querySelectorAll('.brand').forEach((link) => {
       link.innerHTML = `<img alt="" src="${config.logo || '/logo.svg'}"><span>${escapeText(config.title)}</span>`
     })

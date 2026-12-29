@@ -1083,10 +1083,22 @@ if (process.env.TEST_MONGO_URI)
   })
 
 test('Google callback validates the browser, binds a verified identity once and rejects replay', async (t) => {
-  const { url } = await shop(t, bank(), {
+  const { url, db } = await shop(t, bank(), {
     GOOGLE_CLIENT_ID: 'test',
     GOOGLE_CLIENT_SECRET: 'test-secret',
     APP_URL: 'https://shop.example',
+  })
+  await db.insert('vouchers', {
+    id: 'GOOGLE',
+    enabled: 1,
+    welcome: 1,
+    kind: 'fixed',
+    amount: 1000,
+    starts: 0,
+    ends: Date.now() + 600000,
+    capacity: 1,
+    used: 0,
+    minimum: 0,
   })
   const oauth = require('google-auth-library').OAuth2Client.prototype
   t.mock.method(oauth, 'getToken', async ({ code, codeVerifier }) => {
@@ -1119,6 +1131,7 @@ test('Google callback validates the browser, binds a verified identity once and 
     .split(';')[0]
   const profile = await fetch(url + 'profile', { headers: { cookie: sid } })
   assert.equal((await profile.json()).email, 'demo@gmail.com')
+  assert.equal((await db.one('users', { email: 'demo@gmail.com' })).gift, 'GOOGLE')
   assert.equal((await fetch(callback, options)).headers.get('location'), '/tai-khoan?google=error')
 })
 test('duration variants use separate inventory, reject duplicate durations and keep original product unchanged', async (t) => {
@@ -1234,6 +1247,11 @@ test('owner verifies Google separately, grants Gmail send only on request and us
   assert.ok(!JSON.stringify(site).includes('shop@gmail.com'))
   const dashboard = await (await fetch(url + 'admin/dashboard', { headers: { cookie: adminCookie } })).json()
   assert.equal(dashboard.providers.mailType, 'gmail')
+  t.mock.method(proto, 'getAccessToken', async () => ({ token: 'fake-token' }))
+  t.mock.method(proto, 'getTokenInfo', async () => ({ scopes: [scope] }))
+  const health = await (await fetch(url + 'admin/health', { headers: { cookie: adminCookie } })).json()
+  assert.equal(health.items[2].state, 'ok')
+  assert.equal(sent.length, 2)
   for (const text of [JSON.stringify(dashboard), JSON.stringify(current), JSON.stringify(site)]) {
     assert.ok(!text.includes(secret) && !text.includes(refresh))
   }
@@ -1290,4 +1308,239 @@ test('Resend setup tests delivery, encrypts configuration across restarts and re
   const owner = (await manage(managed.browser, managed.db)).admin
   await owner('admin/connections', settings, 409)
   await owner('admin/connections', { action: 'removeGoogle', password: customer.password }, 409)
+})
+
+test('top-up bonuses are quoted on the server, capped, frozen at QR creation and credited once', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const campaign = {
+    name: 'Tết',
+    enabled: true,
+    percent: 20,
+    minimum: 100000,
+    cap: 17000,
+    starts: Date.now() - 5000,
+    ends: Date.now() + 800000,
+  }
+  await admin('admin/campaigns', { ...campaign, percent: 101 }, 400)
+  await admin('admin/campaigns', { ...campaign, starts: campaign.ends }, 400)
+  await admin('admin/campaigns', campaign)
+  await admin('admin/campaigns', { ...campaign, percent: 10, cap: 99999, name: 'B' })
+  const low = await user('payments', { ...topup(50000), bonus: 10000 })
+  assert.equal(low.bonus, 0)
+  await user('payments', { ...topup(), expectedBonus: 999999 }, 409)
+  const deposit = topup()
+  const pay = await user('payments', { ...deposit, expectedBonus: 20000 })
+  assert.equal(pay.bonus, 20000)
+  assert.equal(pay.amount, 200000)
+  assert.equal((await user('wallet')).balance, 0)
+  for (const c of (await admin('admin/dashboard')).campaigns)
+    await admin('admin/campaigns', { ...c, enabled: false })
+  assert.equal((await user('payments', deposit)).code, pay.code)
+  const event = await gateway.event(pay.code)
+  await Promise.all([user('payos/webhook', event), user('payos/webhook', event)])
+  const ledger = await user('wallet')
+  assert.equal(ledger.balance, 220000)
+  assert.equal(ledger.history.find((p) => p.code === pay.code).bonus, 20000)
+  assert.equal((await db.rows('wallet_entries')).length, 1)
+  assert.equal((await user('payments', topup())).bonus, 0)
+  assert.equal((await user('payments', order())).bonus, 0)
+  assert.equal((await user('wallet')).balance, 71000)
+})
+test('signup gift is assigned only to new users, restored on cancellation and consumed once', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const voucher = {
+    id: 'NEW10',
+    kind: 'percent',
+    welcome: true,
+    enabled: true,
+    capacity: 25,
+    amount: 10,
+    minimum: 0,
+    starts: Date.now() - 5000,
+    ends: Date.now() + 900000,
+  }
+  await admin('admin/vouchers', voucher)
+  await admin('admin/vouchers', { ...voucher, id: 'ALSO' }, 400)
+  await admin('admin/vouchers', { ...voucher, welcome: false }, 400)
+  const buy = { ...order('payos'), voucher: voucher.id, amount: 134100 }
+  assert.equal((await user('shop')).gift, null)
+  await user('discount', buy, 403)
+  await user('payments', buy, 403)
+  const newcomer = browser()
+  await newcomer('auth', { ...customer, email: 'alice@example.org', register: true })
+  assert.equal((await newcomer('shop')).gift.id, voucher.id)
+  await newcomer('payments', { ...buy, amount: 1 }, 409)
+  assert.equal((await newcomer('discount', buy)).discount, 14900)
+  const p = await newcomer('payments', buy)
+  await newcomer('payments', { ...buy, key: randomUUID() }, 403)
+  assert.equal((await newcomer('shop')).gift, null)
+  await newcomer('payments/' + p.code + '/cancel', {})
+  assert.ok((await newcomer('shop')).gift)
+  const paid = await newcomer('payments', { ...buy, key: randomUUID() })
+  await user('payos/webhook', await gateway.event(paid.code))
+  assert.equal((await db.one('vouchers', { id: voucher.id })).used, 1)
+  await newcomer('discount', buy, 403)
+  await newcomer('payments', { ...buy, key: randomUUID() }, 403)
+})
+test('live stats deduplicate browser days, include only settled purchases, separate bonuses and handle unknown costs', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  const visit = randomUUID()
+  await user('admin/live', null, 401)
+  await user('visit', { visit: 'invalid' })
+  await user('visit', { visit })
+  await user('visit', { visit })
+  await user('visit', { visit: randomUUID() })
+  await save(await item(), { cost: 50000 })
+  const a = await user('payments', { ...order('payos'), visit })
+  const b = await user('payments', { ...order('payos'), visit })
+  const deposit = await user('payments', topup())
+  for (const p of [a, b, deposit]) await user('payos/webhook', await gateway.event(p.code))
+  await save(await item(), { cost: null })
+  await user('payments', { ...order(), visit })
+  await user('payments', { ...order('payos'), visit })
+  assert.equal((await db.rows('traffic_links')).length, 1)
+  assert.ok((await db.rows('payments')).every((p) => !p.visit))
+  const live = await admin('admin/live?days=7')
+  assert.equal(live.online, 2)
+  assert.equal(live.buckets.length, 7)
+  assert.deepEqual(live.totals, {
+    orders: 3,
+    converted: 1,
+    visits: 2,
+    revenue: 447000,
+    profit: 198000,
+    missing: 1,
+    bonus: 0,
+  })
+  assert.ok(!JSON.stringify(live).includes(visit))
+  assert.ok(!JSON.stringify(await db.rows('traffic')).includes(customer.email))
+  const old = (await db.rows('traffic'))[0]
+  await db.update('traffic', { id: old.id }, { seen: Date.now() - 61000 })
+  assert.equal((await admin('admin/live?days=1')).online, 1)
+})
+test('supplier cost and bulk import are private, atomic, version-checked and support encrypted stock', async (t) => {
+  const { db, user, browser } = await shop(t, bank(), { PROMART_CONFIG_KEY: randomUUID() })
+  const { admin, item, save } = await manage(browser, db)
+  const fields = { name: 'Private Source', contact: 'Internal', note: 'Only shop', active: true }
+  const { id: supplier } = await admin('admin/suppliers', fields)
+  await save(await item(), {
+    supplier,
+    cost: 12000,
+    source: 'Verified',
+    rights: 'approved',
+    license: 'Personal',
+  })
+  const p = await item()
+  const increase = { id: 0, version: p.version, quantity: 3, supplier, cost: 23000 }
+  const add = {
+    name: 'Excel product',
+    quantity: 2,
+    price: 50000,
+    months: 2,
+    desc: 'Manual',
+    category: 'AI',
+    supplier,
+    cost: 30000,
+  }
+  const batch = randomUUID()
+  await admin('admin/import', { batch, rows: [increase, { ...add, quantity: -1 }] }, 400)
+  assert.equal((await item()).stock, p.stock)
+  await admin('admin/import', { batch, rows: [increase, add] })
+  await admin('admin/import', { batch, rows: [increase, add] }, 409)
+  await admin('admin/import', { batch: randomUUID(), rows: [increase] }, 409)
+  assert.equal((await item()).stock, p.stock + 3)
+  assert.equal((await item()).cost, 23000)
+  const entries = await admin('admin/purchases')
+  assert.ok(entries.some((v) => v.quantity === 3 && v.cost === 23000 && v.product === 0))
+  const visible = JSON.stringify(await user('shop'))
+  assert.ok(!visible.includes(supplier) && !visible.includes(add.name) && !visible.includes('Private Source'))
+  const added = (await admin('admin/dashboard')).products.find((p) => p.name === add.name)
+  assert.equal(added.active, false)
+  assert.equal(added.rights, 'pending')
+  const auto = { ...add, name: 'Automatic', units: 'sample-1\nsample-2' }
+  await admin('admin/import', { batch: randomUUID(), rows: [auto] })
+  const autoStock = (await admin('admin/dashboard')).products.find((p) => p.name === auto.name)
+  assert.equal(autoStock.delivery, 'auto')
+  assert.equal(autoStock.stock, 2)
+  assert.ok(!JSON.stringify(await db.rows('delivery_units')).includes('sample-1'))
+  await admin(
+    'admin/import',
+    {
+      batch: randomUUID(),
+      rows: [{ id: autoStock.id, version: autoStock.version, quantity: 1, units: 'sample-2' }],
+    },
+    409,
+  )
+  await admin('admin/suppliers', { ...fields, id: supplier, version: 1, active: false })
+  await admin('admin/import', { batch: randomUUID(), rows: [{ ...add, name: 'New item' }] }, 400)
+  const latest = await item()
+  await save(latest, { stock: latest.stock + 2 }, 400)
+  assert.equal((await item()).stock, latest.stock)
+})
+test('site metadata is escaped, maintenance blocks new purchases and preserves payment callbacks, accounts and admin', async (t) => {
+  const { db, user, browser, gateway, url } = await shop(t, bank(), { APP_URL: 'https://store.example' })
+  const { admin } = await manage(browser, db)
+  const origin = url.slice(0, -5)
+  const settings = (await admin('admin/dashboard')).site
+  const code = (await user('payments', topup())).code
+  await admin('admin/site', { ...settings, hidden: ['catalog'] }, 400)
+  const image = await require('sharp')({
+    create: { width: 10, height: 12, channels: 3, background: '#119977' },
+  })
+    .png()
+    .toBuffer()
+  const patch = {
+    ...settings,
+    title: '<script>bad()</script>',
+    description: 'A "title"',
+    shareImage: 'data:image/png;base64,' + image.toString('base64'),
+    columns: 3,
+    hidden: ['hero'],
+  }
+  await admin('admin/site', patch)
+  await admin('admin/site', patch, 409)
+  const html = await (await fetch(origin + '/')).text()
+  assert.match(html, /&lt;script&gt;bad/)
+  assert.ok(!html.includes(patch.title))
+  assert.match(html, /og:image" content="https:\/\/store.example\/chia-se.jpg/)
+  assert.ok(html.includes('data-off="hero"'))
+  const meta = await require('sharp')(
+    Buffer.from(await (await fetch(origin + '/chia-se.jpg')).arrayBuffer()),
+  ).metadata()
+  assert.equal(meta.width, 1200)
+  assert.equal(meta.height, 630)
+  await admin('admin/site', { ...(await admin('admin/dashboard')).site, maintenance: true })
+  for (const path of ['/', '/index.html']) assert.equal((await fetch(origin + path)).status, 503)
+  for (const path of ['/admin', '/tai-khoan', '/healthz', '/?payment=' + code])
+    assert.equal((await fetch(origin + path)).status, 200)
+  await user('payments', topup(), 503)
+  await user('payments', order('payos'), 503)
+  await user('payos/webhook', await gateway.event(code))
+  assert.equal((await user('wallet')).balance, 200000)
+  assert.equal((await user('shop')).products.length, 0)
+  await admin('admin/site', { ...(await admin('admin/dashboard')).site, maintenance: false })
+  await user('payments', order())
+})
+test('system checks require owner, only read a signed payment and never send email', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const staff = browser()
+  const person = { email: 'sales@example.org', password: randomUUID() }
+  await admin('admin/staff', { ...person, role: 'catalog', current: customer.password })
+  await staff('admin/auth', person)
+  for (const path of ['live', 'health', 'purchases']) await staff('admin/' + path, null, 403)
+  for (const path of ['site', 'suppliers', 'import', 'campaigns']) await staff('admin/' + path, {}, 403)
+  assert.equal((await admin('admin/health')).items[1].state, 'idle')
+  const payment = await user('payments', topup())
+  const checks = (await admin('admin/health')).items
+  assert.deepEqual(
+    checks.map((x) => x.state),
+    ['ok', 'ok', 'idle'],
+  )
+  assert.equal(gateway.links.size, 1)
+  assert.equal((await user('payments/' + payment.code)).status, 'pending')
+  assert.equal((await db.rows('outbox')).length, 0)
 })

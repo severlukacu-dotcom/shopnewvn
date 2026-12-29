@@ -138,7 +138,7 @@ function accountTransactions({ purse, purchases }) {
   return (
     pageHeading('Ví & giao dịch', 'Lịch sử nạp tiền và thanh toán bằng ví hoặc chuyển khoản.') +
     `<div class="wallet-info">${profileBalance()}<div class="stat"><span>${icon('arrow-down-to-line')}Tổng nạp thành công</span><strong>${money(total)}</strong><small>Không gồm thanh toán trực tiếp</small></div></div>
-  <div class="account-box"><h2>Lịch sử giao dịch</h2>${history.map((p) => `<button class="ledger-row" data-do="payment" data-id="${p.code}"><span>${icon(p.orderId ? 'shopping-bag' : 'wallet')}<span>${p.orderId ? 'Mua hàng' : 'Nạp ví'} · ${p.method === 'wallet' ? 'Ví' : 'payOS'}<small>#${p.code} · ${dateText(p.created)}</small></span></span><span>${p.status === 'paid' ? (p.orderId ? '−' : '+') : ''}${money(p.amount)}${badge(p.status, p.status === 'paid' ? 'Thành công' : null)}</span></button>`).join('') || placeholder('receipt', 'Chưa có giao dịch', 'Các khoản nạp ví và thanh toán sẽ hiện ở đây.')}</div>`
+  <div class="account-box"><h2>Lịch sử giao dịch</h2>${history.map((p) => `<button class="ledger-row" data-do="payment" data-id="${p.code}"><span>${icon(p.orderId ? 'shopping-bag' : 'wallet')}<span>${p.orderId ? 'Mua hàng' : 'Nạp ví'} · ${p.method === 'wallet' ? 'Ví' : 'payOS'}<small>#${p.code} · ${dateText(p.created)}</small></span></span><span>${p.status === 'paid' ? (p.orderId ? '−' : '+') : ''}${money(p.amount + ((p.status === 'paid' && p.bonus) || 0))}${p.bonus ? '<small>Thưởng ' + money(p.bonus) + '</small>' : ''}${badge(p.status, p.status === 'paid' ? 'Thành công' : null)}</span></button>`).join('') || placeholder('receipt', 'Chưa có giao dịch', 'Các khoản nạp ví và thanh toán sẽ hiện ở đây.')}</div>`
   )
 }
 function favorites() {
