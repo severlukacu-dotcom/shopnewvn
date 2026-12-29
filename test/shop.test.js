@@ -886,6 +886,93 @@ test('changing a customer password requires current credentials and invalidates 
   assert.equal((await second('profile')).email, customer.email)
 })
 
+test('voucher rates accept Vietnamese decimal input and calculate whole đồng without floating-point loss', () => {
+  const { parse, calculate } = require('../public/voucher-rules')
+  for (const input of [20, '20', '20%', ' 20,00 % ']) assert.equal(parse('percent', input), 20)
+  for (const input of ['12,5%', '12.5', 12.5]) assert.equal(parse('percent', input), 12.5)
+  assert.equal(parse('fixed', '10.000đ'), 10000)
+  assert.deepEqual(calculate('percent', '28.57%', 10000), { discount: 2857, amount: 7143 })
+  assert.deepEqual(calculate('percent', '0,01%', 10000), { discount: 1, amount: 9999 })
+  assert.throws(() => calculate('percent', '0.01%', 3000), /chưa đủ 1đ/)
+  for (const input of [null, undefined, {}, [10], -1, 0, '5%%', '1.123', '2e1', '100%', '100,01', '']) {
+    assert.throws(() => parse('percent', input), /99,99%/)
+  }
+  for (const input of ['10%', '12,5', '2.3', '1e3', 0, -10]) assert.throws(() => parse('fixed', input))
+})
+
+test('small voucher totals are priced server-side for payOS and wallet down to one đồng', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  await save(await item(), { price: 3000, old: 3000 })
+  const promo = {
+    id: 'SALE50%',
+    kind: 'percent',
+    amount: '50%',
+    starts: Date.now() - 10000,
+    ends: Date.now() + 600000,
+    minimum: 0,
+    capacity: 1,
+    enabled: true,
+  }
+  await admin('admin/vouchers', { ...promo, amount: '100%' }, 400)
+  await admin('admin/vouchers', promo)
+  const checkout = { ...order('payos'), voucher: promo.id, amount: 1500 }
+  assert.deepEqual(await user('discount', checkout), {
+    amount: 1500,
+    discount: 1500,
+    subtotal: 3000,
+    voucher: promo.id,
+  })
+  await user('payments', { ...checkout, amount: 1 }, 409)
+  assert.equal((await db.one('vouchers', { id: promo.id })).used, 0)
+  const payment = await user('payments', checkout)
+  assert.equal(gateway.links.get(payment.code).amount, 1500)
+  await user('payos/webhook', await gateway.event(payment.code))
+  assert.equal((await user('orders'))[0].total, 1500)
+  assert.equal((await db.one('vouchers', { id: promo.id })).used, 1)
+  await admin('admin/vouchers', { ...promo, id: 'DEC', amount: '12,5%' })
+  assert.equal((await db.one('vouchers', { id: 'DEC' })).amount, 12.5)
+  assert.equal((await user('discount', { ...checkout, voucher: 'dec' })).amount, 2625)
+  await admin('admin/vouchers', { ...promo, id: 'ONE', amount: '99,99%' })
+  const deposit = await user('payments', topup(10000))
+  await user('payos/webhook', await gateway.event(deposit.code))
+  const walletOrder = await user('payments', { ...order(), voucher: 'ONE', amount: 1 })
+  assert.equal(walletOrder.status, 'paid')
+  assert.equal((await user('wallet')).balance, 9999)
+})
+
+test('oversized fixed discounts do not consume stock or uses and a failed small QR can be retried', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  await save(await item(), { price: 3000, old: 3000, stock: 1 })
+  const promo = {
+    id: 'FIX',
+    kind: 'fixed',
+    amount: '3.000đ',
+    starts: Date.now() - 10000,
+    ends: Date.now() + 600000,
+    minimum: 0,
+    capacity: 1,
+    enabled: true,
+  }
+  await admin('admin/vouchers', promo)
+  const checkout = { ...order('payos'), voucher: promo.id, amount: 1000 }
+  assert.match((await user('discount', checkout, 400)).error, /3\.001đ/)
+  await user('payments', checkout, 400)
+  assert.equal((await db.one('vouchers', { id: promo.id })).used, 0)
+  await admin('admin/vouchers', { ...promo, amount: 2000 })
+  const mock = t.mock.method(gateway.client.paymentRequests, 'create', async () => {
+    throw Error('unavailable')
+  })
+  assert.match((await user('payments', checkout, 502)).error, /ví ProMart/)
+  assert.equal((await db.one('vouchers', { id: promo.id })).used, 0)
+  assert.equal((await item()).reserved, 0)
+  assert.equal((await item()).stock, 1)
+  mock.mock.restore()
+  const retry = await user('payments', { ...checkout, key: randomUUID() })
+  assert.equal(gateway.links.get(retry.code).amount, 1000)
+})
+
 test('flash prices and voucher limits are enforced at checkout and profit is private', async (t) => {
   const { db, user, browser, gateway } = await shop(t)
   const { admin, item, save } = await manage(browser, db)

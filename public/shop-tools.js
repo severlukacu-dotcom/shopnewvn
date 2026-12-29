@@ -207,8 +207,16 @@ function redeem(form, items, change) {
     btn = $('#applyVoucher'),
     label = $('#discountInfo')
   const base = total(items)
+  let appliedCode = false
+  const clearMessage = () => {
+    label.textContent = ''
+    label.classList.remove('coupon-error')
+  }
+  input.oninput = clearMessage
   btn.onclick = async () => {
+    clearMessage()
     if (input.readOnly) {
+      appliedCode = false
       input.readOnly = false
       input.value = ''
       btn.textContent = 'Áp dụng'
@@ -225,13 +233,15 @@ function redeem(form, items, change) {
       input.value = applied.voucher
       input.readOnly = true
       btn.textContent = 'Bỏ mã'
-      label.textContent = 'Đã giảm ' + money(applied.discount)
+      appliedCode = true
+      label.textContent = 'Đã giảm ' + money(applied.discount) + ' · Còn ' + money(applied.amount)
       change(applied.amount, applied.voucher)
     } catch (err) {
-      showError(err)
+      label.textContent = err.status ? err.message : 'Không kiểm tra được mã. Vui lòng thử lại.'
+      label.classList.add('coupon-error')
     } finally {
       btn.disabled = false
-      if (!label.textContent) input.readOnly = false
+      input.readOnly = appliedCode
     }
   }
   input.onkeydown = (e) => {

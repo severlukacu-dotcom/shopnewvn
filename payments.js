@@ -288,6 +288,13 @@ function payments(db, settings, catalog) {
       )
     } catch {
       await db.transaction((tx) => transition(tx, code, 'failed'))
+      if (p.order_id && p.amount < 2000)
+        throw new ShopError(
+          502,
+          'Chưa tạo được QR cho đơn ' +
+            p.amount.toLocaleString('vi-VN') +
+            'đ. Kiểm tra lịch sử trước khi thử trả bằng ví ProMart hoặc thêm sản phẩm.',
+        )
       throw new ShopError(502, 'Chưa tạo được mã thanh toán payOS. Hãy kiểm tra lịch sử và thử lại.')
     }
   }

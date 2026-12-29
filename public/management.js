@@ -87,7 +87,7 @@ function reports() {
 function vouchers() {
   adminModal(
     'Mã giảm giá',
-    `<button class="primary" id="createCode">Tạo voucher</button>${data.vouchers.map((v, i) => `<button class="outline line-button" data-edit-code="${i}"><span>${escapeText(v.id)} · ${v.kind === 'percent' ? v.amount + '%' : money(v.amount)}<small>${v.welcome ? 'Khách mới · ' : ''}${v.used}/${v.capacity} lượt · ${v.enabled ? 'Đến ' + dateText(v.ends) : 'Đã tắt'}</small></span>${icon('pencil')}</button>`).join('')}`,
+    `<button class="primary" id="createCode">Tạo voucher</button>${data.vouchers.map((v, i) => `<button class="outline line-button" data-edit-code="${i}"><span>${escapeText(v.id)} · ${v.kind === 'percent' ? v.amount.toLocaleString('vi-VN') + '%' : money(v.amount)}<small>${v.welcome ? 'Khách mới · ' : ''}${v.used}/${v.capacity} lượt · ${v.enabled ? 'Đến ' + dateText(v.ends) : 'Đã tắt'}</small></span>${icon('pencil')}</button>`).join('')}`,
   )
   $('#createCode').onclick = () => editVoucher()
   for (const b of editor.querySelectorAll('[data-edit-code]'))
@@ -99,7 +99,10 @@ function editVoucher(v) {
     `
  ${adminField('Mã giảm giá', 'id', v?.id, 'text', 'required maxlength="24" ' + (v ? 'readonly' : ''))}
  <label>Kiểu giảm<select name="kind"><option value="percent">Phần trăm</option><option value="fixed" ${v?.kind === 'fixed' ? 'selected' : ''}>Số tiền (đ)</option></select></label>
- ${adminField('Giá trị giảm', 'amount', v?.amount, 'number', 'required min="1"')}
+ <label><span id="valueTitle">Mức giảm (%)</span><input type="text" name="amount" required inputmode="decimal" maxlength="20" autocomplete="off" value="${v?.amount?.toLocaleString('vi-VN') || ''}" aria-describedby="voucherHelp"></label>
+ <small id="voucherHelp"></small>
+ <div class="voucher-presets">${[5, 10, 15, 20, 30, 50].map((rate) => `<button type="button" class="outline" data-rate="${rate}">${rate}%</button>`).join('')}</div>
+ <div class="hint voucher-example"><label>Thử với giá trị đơn (đ)<input id="sampleSubtotal" type="number" min="1" step="1" inputmode="numeric" value="${Math.max(3000, v?.minimum || 0)}"></label><span id="voucherPreview" role="status"></span></div>
  ${adminField('Đơn tối thiểu (đ)', 'minimum', v?.minimum ?? 0, 'number', 'required min="0"')}
  ${adminField('Tổng lượt dùng', 'capacity', v?.capacity ?? 1, 'number', 'required min="1"')}
  ${adminField('Bắt đầu', 'starts', localTime(v?.starts || Date.now()), 'datetime-local', 'required')}
@@ -112,7 +115,6 @@ function editVoucher(v) {
     async (f) => {
       await api('admin/vouchers', {
         ...f,
-        amount: +f.amount,
         minimum: +f.minimum,
         capacity: +f.capacity,
         starts: asTime(f.starts),
@@ -123,6 +125,60 @@ function editVoucher(v) {
       return 'Đã lưu voucher.'
     },
   )
+  const form = editor.querySelector('form')
+  const { kind, amount, minimum } = form.elements
+  const preview = $('#voucherPreview'),
+    sample = $('#sampleSubtotal')
+  function refresh() {
+    amount.setCustomValidity('')
+    preview.textContent = ''
+    for (const b of form.querySelectorAll('[data-rate]')) b.setAttribute('aria-pressed', 'false')
+    if (!amount.value.trim()) return
+    let value
+    try {
+      value = voucherRules.parse(kind.value, amount.value)
+    } catch (e) {
+      amount.setCustomValidity(e.message)
+      preview.textContent = e.message
+      return
+    }
+    if (kind.value === 'percent')
+      form.querySelector('[data-rate="' + value + '"]')?.setAttribute('aria-pressed', 'true')
+    if (!sample.value) return
+    if (+sample.value < +minimum.value) {
+      preview.textContent = 'Chưa đạt mức tối thiểu ' + money(+minimum.value) + '.'
+      return
+    }
+    try {
+      const result = voucherRules.calculate(kind.value, value, +sample.value)
+      preview.textContent = 'Giảm ' + money(result.discount) + ' · Khách trả ' + money(result.amount)
+    } catch (e) {
+      preview.textContent = e.message
+    }
+  }
+  function selectType() {
+    const pct = kind.value === 'percent'
+    $('#valueTitle').textContent = pct ? 'Mức giảm (%)' : 'Số tiền giảm (đ)'
+    $('#voucherHelp').textContent = pct
+      ? 'Nhập 20, 20% hoặc 12,5%. Tối đa 99,99%.'
+      : 'Nhập số đồng, ví dụ 10000 hoặc 10.000đ.'
+    amount.placeholder = pct ? 'Ví dụ 20%' : 'Ví dụ 10000'
+    amount.inputMode = pct ? 'decimal' : 'numeric'
+    form.querySelector('.voucher-presets').hidden = !pct
+    refresh()
+  }
+  for (const b of form.querySelectorAll('[data-rate]'))
+    b.onclick = () => {
+      amount.value = b.dataset.rate + '%'
+      refresh()
+    }
+  kind.onchange = () => {
+    amount.value = ''
+    selectType()
+    amount.focus()
+  }
+  amount.oninput = minimum.oninput = sample.oninput = refresh
+  selectType()
 }
 function designEditor() {
   const d = data.design

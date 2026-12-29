@@ -43,7 +43,7 @@ function giftText(g) {
     'Mã ' +
     g.id +
     ' giảm ' +
-    (g.kind === 'percent' ? g.amount + '%' : money(g.amount)) +
+    (g.kind === 'percent' ? g.amount.toLocaleString('vi-VN') + '%' : money(g.amount)) +
     (g.minimum ? ' cho đơn từ ' + money(g.minimum) : '')
   )
 }

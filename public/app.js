@@ -389,7 +389,9 @@ function checkout(items, cartOrder, resume = false) {
       : shop.demo
         ? 'Bản thử công khai không nhận thanh toán.'
         : shop.payos
-          ? 'Mã QR sẽ được tạo riêng cho đơn hàng này.'
+          ? amount < 2000
+            ? 'Nếu ngân hàng không hỗ trợ số tiền nhỏ, bạn có thể thanh toán bằng ví ProMart.'
+            : 'Mã QR sẽ được tạo riêng cho đơn hàng này.'
           : 'Cửa hàng chưa kết nối payOS. Chưa thể chuyển khoản.'
     button.disabled = !wallet && !shop.payos
     button.textContent = wallet

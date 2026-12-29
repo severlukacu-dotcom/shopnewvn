@@ -782,3 +782,9 @@ html[data-theme='dark'] {
   background: #143b3b;
   color: #9af8d5;
 }
+#discountInfo.coupon-error {
+  color: #b33532;
+}
+[data-theme='dark'] #discountInfo.coupon-error {
+  color: #ffacab;
+}

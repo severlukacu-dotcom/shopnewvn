@@ -33,7 +33,9 @@ async function welcome(tx, email) {
       'Quà mở tài khoản · Mã ' +
       offer.id +
       ' giảm ' +
-      (offer.kind === 'percent' ? offer.amount + '%' : offer.amount.toLocaleString('vi-VN') + 'đ') +
+      (offer.kind === 'percent'
+        ? offer.amount.toLocaleString('vi-VN') + '%'
+        : offer.amount.toLocaleString('vi-VN') + 'đ') +
       '. Chọn mã khi thanh toán, áp dụng trong thời hạn và số lượt còn lại.',
   })
 }

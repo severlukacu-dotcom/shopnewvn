@@ -1,6 +1,14 @@
 const { ShopError } = require('./database')
 const { limit, customer } = require('./auth')
 const sharp = require('sharp')
+const voucherRules = require('./public/voucher-rules')
+function validateVoucher(fn, ...args) {
+  try {
+    return fn(...args)
+  } catch (error) {
+    invalid(error.message)
+  }
+}
 const invalid = (message) => {
   throw new ShopError(400, message)
 }
@@ -11,7 +19,8 @@ const string = (v, max, required = false) => {
 }
 const code = (text) => {
   const id = string(text, 24, true).toUpperCase()
-  if (!/^[A-Z0-9_-]{3,24}$/.test(id)) invalid('Mã gồm 3–24 chữ cái không dấu, số, gạch dưới hoặc gạch ngang.')
+  if (id.length < 3 || !/^[A-Z0-9_-]+%?$/.test(id))
+    invalid('Mã dài 3–24 ký tự gồm chữ không dấu, số, gạch dưới, gạch ngang và có thể kết thúc bằng %.')
   return id
 }
 async function discount(tx, voucher, subtotal, hold = false, email) {
@@ -19,18 +28,20 @@ async function discount(tx, voucher, subtotal, hold = false, email) {
   const id = code(voucher),
     v = await tx.one('vouchers', { id }),
     now = Date.now()
-  if (!v?.enabled || now < v.starts || now >= v.ends || v.used >= v.capacity || subtotal < v.minimum)
-    invalid('Mã không áp dụng được. Vui lòng kiểm tra thời gian, số lượt và giá trị đơn tối thiểu.')
+  if (!v?.enabled) invalid('Mã giảm giá không tồn tại hoặc đã tắt.')
+  if (now < v.starts) invalid('Mã giảm giá chưa đến thời gian sử dụng.')
+  if (now >= v.ends) invalid('Mã giảm giá đã hết hạn.')
+  if (v.used >= v.capacity) invalid('Mã đã hết lượt hoặc đang được giữ cho đơn khác.')
+  if (subtotal < v.minimum) invalid('Mã này áp dụng cho đơn từ ' + v.minimum.toLocaleString('vi-VN') + 'đ.')
+  const price = validateVoucher(voucherRules.calculate, v.kind, v.amount, subtotal)
   if (v.welcome) {
     const filter = { email, gift: id }
     if (!email || !(hold ? await tx.update('users', filter, { gift: null }) : await tx.one('users', filter)))
       throw new ShopError(403, 'Mã dành cho tài khoản mới được tặng và chỉ dùng một lần.')
   }
-  const discount = v.kind === 'percent' ? Math.floor((subtotal * v.amount) / 100) : v.amount
-  if (subtotal - discount < 2000 || !discount) invalid('Tổng sau giảm cần từ 2.000đ.')
   if (hold && !(await tx.update('vouchers', { id, used: v.used, enabled: 1 }, { used: v.used + 1 })))
     throw new ShopError(409, 'Mã vừa thay đổi.')
-  return { amount: subtotal - discount, discount, voucher: id }
+  return { ...price, voucher: id }
 }
 async function catalogStats(db, products) {
   const [orders, reviews] = await Promise.all([db.soldItems(), db.rows('reviews')])
@@ -176,13 +187,11 @@ function installAdmin(app, db) {
     res.json({ ok: true })
   })
   app.post('/api/admin/vouchers', async (req, res) => {
-    const { kind, amount, minimum, capacity, starts, ends, enabled } = req.body,
+    const { kind, minimum, capacity, starts, ends, enabled } = req.body,
       id = code(req.body.id)
+    const amount = validateVoucher(voucherRules.parse, kind, req.body.amount)
     if (
-      !['percent', 'fixed'].includes(kind) ||
-      ![amount, minimum, capacity, starts, ends].every(Number.isSafeInteger) ||
-      amount < 1 ||
-      amount > (kind === 'percent' ? 99 : 100000000) ||
+      ![minimum, capacity, starts, ends].every(Number.isSafeInteger) ||
       minimum < 0 ||
       capacity < 1 ||
       starts < 0 ||
