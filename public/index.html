@@ -7,6 +7,8 @@
     <link rel="icon" href="/logo.svg" />
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/store.css" />
+    <link rel="stylesheet" href="/profile.css" />
+    <script defer src="/profile.js"></script>
     <script defer src="/lucide.js"></script>
     <script defer src="/common.js"></script>
     <script defer src="/app.js"></script>
@@ -18,6 +20,7 @@
     <header>
       <div class="wrap bar">
         <a class="brand" href="/"><img src="/logo.svg" alt="" />Pro<em>Mart</em></a>
+        <a class="back-store" href="/"><i data-lucide="arrow-left"></i>Cửa hàng</a>
         <label class="search"
           ><i data-lucide="search"></i
           ><input
@@ -44,14 +47,15 @@
         </button>
       </div>
     </header>
-    <main class="wrap">
+    <main class="wrap" id="personal" hidden aria-label="Tài khoản của tôi"></main>
+    <main class="wrap" id="store">
       <section class="hero">
         <div class="copy">
           <h1>Thế giới tài khoản<br /><em>Premium</em></h1>
           <p>Công cụ AI, thiết kế và giải trí trong một cửa hàng.</p>
           <div class="ctas">
             <button data-do="browse">Khám phá ngay<i data-lucide="arrow-right"></i></button
-            ><button data-do="help"><i data-lucide="circle-play"></i>Hướng dẫn mua</button>
+            ><a class="watch-guide" href="/huong-dan"><i data-lucide="circle-play"></i>Video hướng dẫn</a>
           </div>
         </div>
         <div class="scene" aria-hidden="true">
@@ -140,7 +144,7 @@
           ><small id="sellerInfo"></small><a href="/chinh-sach#lien-he">Thông tin người bán</a>
         </div>
         <div>
-          <b>Hỗ trợ khách hàng</b><button data-do="help">Hướng dẫn mua hàng</button
+          <b>Hỗ trợ khách hàng</b><a href="/huong-dan">Video hướng dẫn mua hàng</a
           ><button data-do="orders">Đơn hàng của tôi</button
           ><a href="/chinh-sach#doi-tra">Đổi trả, hoàn tiền và khiếu nại</a>
         </div>

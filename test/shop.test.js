@@ -817,3 +817,60 @@ test('buyers review license and lead time changes, and completed quotes keep the
   assert.equal(purchase.license, conditions.license)
   assert.equal(purchase.lead, conditions.lead)
 })
+
+test('customer profiles expose only own preferences and dates and keep login and balance immutable', async (t) => {
+  const { user, browser, db } = await shop(t)
+  const other = browser()
+  await other('profile', null, 401)
+  await other('profile', { name: 'Anon', color: 'green' }, 401)
+  await other('auth', { ...customer, email: 'other@example.org', register: true })
+  const initial = await user('profile')
+  assert.ok(initial.joined > 0)
+  assert.deepEqual(initial, {
+    email: customer.email,
+    name: '',
+    color: 'blue',
+    joined: initial.joined,
+    passwordChanged: null,
+  })
+  for (const [name, color] of [
+    ['A', 'unknown'],
+    ['x'.repeat(61), 'blue'],
+    ['<tag>', 'green'],
+    [null, 'blue'],
+  ])
+    await user('profile', { name, color }, 400)
+  const updated = await user('profile', {
+    name: '  Minh Anh  ',
+    color: 'pink',
+    email: 'other@example.org',
+    balance: 90000,
+  })
+  assert.deepEqual(updated, { ...initial, name: 'Minh Anh', color: 'pink' })
+  assert.deepEqual(await user('profile'), updated)
+  assert.equal((await user('wallet')).balance, 0)
+  assert.equal((await other('profile')).name, '')
+  await db.update('users', { email: customer.email }, { accepted: null })
+  assert.equal((await user('profile')).joined, null)
+  assert.equal((await user('profile', { name: '', color: 'blue' })).name, '')
+})
+
+test('changing a customer password requires current credentials and invalidates other sessions', async (t) => {
+  const { user, browser } = await shop(t)
+  const second = browser()
+  const current = customer.password
+  const password = 'new-test-password'
+  await second('profile/password', { current, password }, 401)
+  await second('auth', customer)
+  await user('profile/password', { current: 'wrong', password }, 403)
+  await user('profile/password', { current, password: current }, 400)
+  await user('profile/password', { current, password: 'short' }, 400)
+  assert.equal((await second('profile')).passwordChanged, null)
+  const { passwordChanged } = await user('profile/password', { current, password })
+  assert.ok(passwordChanged > 0)
+  assert.equal((await user('profile')).passwordChanged, passwordChanged)
+  await second('profile', null, 401)
+  await second('auth', customer, 401)
+  await second('auth', { ...customer, password })
+  assert.equal((await second('profile')).email, customer.email)
+})

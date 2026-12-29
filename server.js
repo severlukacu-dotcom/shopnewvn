@@ -34,6 +34,11 @@ async function createApp(db, gateway, env = process.env) {
     await db.ping()
     res.json({ ok: true })
   })
+  app.get('/tai-khoan', (_, res) => {
+    res.set({ 'X-Robots-Tag': 'noindex, nofollow', 'Cache-Control': 'no-store' })
+    res.sendFile(__dirname + '/public/index.html')
+  })
+  app.get('/huong-dan', (_, res) => res.sendFile(__dirname + '/public/guide.html'))
   app.get('/chinh-sach', (req, res) => res.sendFile(__dirname + '/public/policies.html'))
   app.get(['/admin', '/admin.html'], (_, res, next) => {
     res.set('X-Robots-Tag', 'noindex, nofollow')

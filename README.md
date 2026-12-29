@@ -38,6 +38,12 @@ Vào **Sản phẩm → Sửa → Cách giao gói Pro** để chọn riêng cho 
 
 Sau khi ví đã trừ tiền hoặc máy chủ xác minh thanh toán với payOS, người mua mở **Đơn hàng của tôi** và chọn **Nhận gói Pro** để sao chép nội dung đã cấp từ kho. Với đơn chỉ nâng cấp theo email, chọn **Xem trạng thái nâng cấp**. Đơn có cả hai loại hiển thị phần giao tự động ngay trong lúc chờ nâng cấp. Khách có thể mở lại để xem cùng nội dung. Nạp ví xong vẫn cần xác nhận mua hàng.
 
+## Trang cá nhân và hướng dẫn mua hàng
+
+- Tại `/tai-khoan`, khách đăng nhập để xem tổng chi tiêu của các đơn đã thanh toán, lọc đơn, nhận hàng, xem giao dịch và trả lời hỗ trợ. Mục yêu thích dùng bộ nhớ trình duyệt. Hồ sơ trên máy chủ chỉ bổ sung tên hiển thị, màu đại diện và thời điểm đổi mật khẩu. Thay đổi mật khẩu cần mật khẩu hiện tại và hủy các phiên cũ.
+- Tại `/huong-dan`, video MP4 có lời đọc tiếng Việt, phụ đề WebVTT và chín mốc phát. Khi quy trình thay đổi, đồng bộ video, ảnh bìa và phụ đề trong `public/media` với các bước ở `public/guide.js`. Chỉ quay dữ liệu mẫu và mã QR thử nghiệm.
+- Giọng đọc tổng hợp bằng [Piper vi_VN-vais1000-medium](https://huggingface.co/rhasspy/piper-voices/blob/main/vi/vi_VN/vais1000/medium/MODEL_CARD) từ [VAIS 1000](https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). ProMart biên soạn nội dung, điều chỉnh nhịp đọc và âm lượng.
+
 ## Chính sách và hỗ trợ
 
 - Dùng đường dẫn trực tiếp `/admin`. Cửa hàng và biểu mẫu đăng nhập khách không hiển thị liên kết quản trị. Quyền truy cập API quản trị vẫn cần phiên đăng nhập riêng.

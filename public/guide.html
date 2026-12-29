@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Video hướng dẫn mua hàng • ProMart</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/guide.css" />
+    <script defer src="/lucide.js"></script>
+    <script defer src="/common.js"></script>
+    <script defer src="/guide.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="/"><img src="/logo.svg" alt="" />Pro<em>Mart</em></a>
+        <a href="/" aria-label="Về cửa hàng"><i data-lucide="store"></i><span>Cửa hàng</span></a>
+        <a class="outline" href="/tai-khoan"><i data-lucide="user-round"></i>Tài khoản</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <h1>Hướng dẫn mua hàng</h1>
+          <p>Từ đăng ký tài khoản đến thanh toán và nhận gói Pro.</p>
+        </div>
+        <a class="download" href="/media/mua-hang.mp4" download="ProMart-huong-dan.mp4"
+          ><i data-lucide="download"></i>Tải video</a
+        >
+      </div>
+      <div class="lesson">
+        <div class="player">
+          <div class="screen">
+            <video
+              controls
+              playsinline
+              preload="metadata"
+              poster="/media/mua-hang.jpg"
+              aria-label="Video hướng dẫn mua hàng và nhận gói Pro"
+              src="/media/mua-hang.mp4"
+            >
+              <track kind="captions" srclang="vi" label="Tiếng Việt" src="/media/mua-hang.vtt" />
+              <a href="/media/mua-hang.mp4">Mở video hướng dẫn</a>
+            </video>
+            <button type="button" id="playGuide" aria-label="Phát video hướng dẫn" hidden>
+              <i data-lucide="play"></i>
+            </button>
+          </div>
+          <div class="narrative">
+            <div class="row">
+              <h2 id="stepTitle">Vào tài khoản</h2>
+              <span id="stepNumber">Bước 1 / 9</span>
+            </div>
+            <p id="instructions">Nhấn Đăng nhập ở đầu trang. Nếu chưa có tài khoản, hãy chọn Đăng ký.</p>
+          </div>
+        </div>
+        <section class="chapters" aria-label="Chọn bước để xem">
+          <h2>Nội dung video</h2>
+          <small>01:01 · 9 bước · Tiếng Việt</small>
+          <div id="chapters"></div>
+        </section>
+      </div>
+      <div class="safety">
+        <i data-lucide="shield-check"></i>
+        <div>
+          <b>Thanh toán an toàn</b>
+          <p>
+            Giá, email và mã QR trong video chỉ để minh họa. Chỉ quét mã trong đơn hàng của bạn. Nếu đã chuyển
+            tiền mà đơn vẫn đang chờ, hãy kiểm tra thanh toán hoặc liên hệ hỗ trợ trong đơn. Đừng chuyển lại.
+          </p>
+        </div>
+      </div>
+      <div class="actions">
+        <a class="primary" href="/#catalog">Chọn sản phẩm<i data-lucide="arrow-right"></i></a>
+        <a class="outline" href="/tai-khoan#don-hang"><i data-lucide="package"></i>Đơn của tôi</a>
+      </div>
+      <details>
+        <summary>Đọc hướng dẫn từng bước</summary>
+        <ol id="transcript"></ol>
+      </details>
+      <p class="credits">
+        Lời đọc tổng hợp bằng
+        <a href="https://huggingface.co/rhasspy/piper-voices/blob/main/vi/vi_VN/vais1000/medium/MODEL_CARD"
+          >Piper vi_VN-vais1000-medium</a
+        >
+        từ bộ dữ liệu
+        <a href="https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus"
+          >VAIS 1000</a
+        >
+        (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>). ProMart biên soạn nội dung,
+        điều chỉnh nhịp đọc và âm lượng.
+      </p>
+    </main>
+  </body>
+</html>

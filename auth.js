@@ -74,6 +74,8 @@ function installAuth(app, db, secure) {
       }
       next()
     })
+    if (!admin)
+      installCustomerProfile(app, db, { token, name: cookie, options: { ...cookieOptions, maxAge } })
     app.post(base + '/auth', attempts, async (req, res) => {
       const { password, register, invite } = req.body
       const email = String(req.body.email || '')
@@ -130,6 +132,69 @@ function installAuth(app, db, secure) {
       res.clearCookie(cookie, cookieOptions).json({})
     })
   }
+}
+
+function profileFields(user) {
+  return {
+    email: user.email,
+    name: user.display_name || '',
+    color: user.avatar || 'blue',
+    joined: user.accepted || null,
+    passwordChanged: user.password_changed || null,
+  }
+}
+
+function installCustomerProfile(app, db, cookie) {
+  app.get('/api/profile', customer, async (req, res) => {
+    const user = await db.one('users', { email: req.email })
+    if (!user) throw new ShopError(401, 'Vui lòng đăng nhập lại.')
+    res.json(profileFields(user))
+  })
+  app.post('/api/profile', customer, limit(15), async (req, res) => {
+    const { name, color } = req.body
+    if (
+      typeof name !== 'string' ||
+      name.length > 60 ||
+      /[\x00-\x1f\x7f<>]/.test(name) ||
+      !['blue', 'violet', 'green', 'orange', 'pink'].includes(color)
+    )
+      throw new ShopError(400, 'Kiểm tra tên hiển thị và màu đại diện.')
+    await db.update('users', { email: req.email }, { display_name: name.trim(), avatar: color })
+    res.json(profileFields(await db.one('users', { email: req.email })))
+  })
+  app.post('/api/profile/password', customer, limit(6, 5 * 60000), async (req, res) => {
+    const { current, password } = req.body
+    if (
+      typeof current !== 'string' ||
+      !current ||
+      current.length > 128 ||
+      typeof password !== 'string' ||
+      password.length < 8 ||
+      password.length > 128 ||
+      password === current
+    )
+      throw new ShopError(400, 'Mật khẩu mới cần từ 8 đến 128 ký tự và khác mật khẩu hiện tại.')
+    const email = req.email
+    const user = await db.one('users', { email })
+    if (!user || !timingSafeEqual(await derive(current, user.salt, 64), Buffer.from(user.hash, 'hex')))
+      throw new ShopError(403, 'Mật khẩu hiện tại chưa đúng.')
+    const salt = randomBytes(16).toString('hex')
+    const hash = (await derive(password, salt, 64)).toString('hex')
+    const sid = randomBytes(32).toString('hex')
+    const now = Date.now()
+    await db.transaction(async (tx) => {
+      const session = await tx.one('sessions', { email, token: cookie.token(req) })
+      if (
+        !session ||
+        session.expires <= Date.now() ||
+        !(await tx.update('users', { email, hash: user.hash }, { hash, salt, password_changed: now }))
+      )
+        throw new ShopError(401, 'Phiên đã hết hạn. Vui lòng đăng nhập lại.')
+      await tx.remove('sessions', { email })
+      await tx.insert('sessions', { token: digest(sid), email, expires: now + cookie.options.maxAge })
+    })
+    res.cookie(cookie.name, sid, cookie.options).json({ passwordChanged: now })
+  })
 }
 
 function customer(req, res, next) {

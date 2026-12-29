@@ -36,6 +36,10 @@ let fromCart
 let submitting = false
 let currentCode
 
+// Clear private views in other open tabs when this browser changes customers.
+const sessionEvents = 'BroadcastChannel' in window ? new BroadcastChannel('promart-session') : null
+if (sessionEvents) sessionEvents.onmessage = () => location.reload()
+
 function available(p) {
   return p && !p.locked ? Math.min(20, p.stock) : 0
 }
@@ -171,7 +175,15 @@ $('#filterButton').onclick = () => {
 }
 $('#options').onchange = render
 document.addEventListener('keydown', (e) => {
-  if (e.key === '/' && !modal.open && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== $('#query')) {
+  if (
+    !accountPage &&
+    e.key === '/' &&
+    !modal.open &&
+    !e.metaKey &&
+    !e.ctrlKey &&
+    !e.altKey &&
+    e.target !== $('#query')
+  ) {
     e.preventDefault()
     $('#query').focus()
   }
@@ -193,6 +205,7 @@ modal.onclose = () => {
   if (!modal.open) {
     clearView()
     modal.replaceChildren()
+    if (accountPage && shop.email) refreshPersonal()
   }
 }
 function show(title, body) {
@@ -230,13 +243,8 @@ function detail(i) {
 }
 function account() {
   if (!shop.email) return login()
-  show(
-    'Tài khoản',
-    `<b class="break">${escapeText(shop.email)}</b>
-    <button class="outline" data-do="wallet">${icon('wallet')} Ví ProMart · ${money(shop.balance)}</button>
-    <button class="outline" data-do="orders">${icon('package')} Đơn hàng của tôi</button>
-    <button data-do="logout">Đăng xuất</button>`,
-  )
+  if (!accountPage) location.assign('/tai-khoan')
+  else location.hash = 'tong-quan'
 }
 function login(next, register = false) {
   authNext = next
@@ -249,6 +257,7 @@ function login(next, register = false) {
     register,
     false,
     async () => {
+      sessionEvents?.postMessage('login')
       await loadShop()
       if (next) await next()
       else modal.close()
@@ -571,11 +580,14 @@ function receiptButton(id, instant) {
   return `<button class="primary receipt-btn" data-do="receive" data-id="${escapeText(id)}">${icon(instant ? 'package-open' : 'mail-check')}${instant ? 'Nhận gói Pro' : 'Xem trạng thái nâng cấp'}</button>`
 }
 async function receive(id) {
-  const result = await api('orders/' + encodeURIComponent(id) + '/delivery')
-  if (!modal.open) return
-  show(
-    'Gói Pro của bạn',
-    `
+  const fromPage = !modal.open
+  if (fromPage) show('Gói Pro của bạn', '<small>Đang tải nội dung đơn…</small>')
+  try {
+    const result = await api('orders/' + encodeURIComponent(id) + '/delivery')
+    if (!modal.open) return
+    show(
+      'Gói Pro của bạn',
+      `
     <small>Đơn hàng #${result.code}</small>
     ${result.items
       .map(
@@ -603,7 +615,11 @@ async function receive(id) {
       )
       .join('')}
     <button class="outline" data-do="orders">Đơn hàng của tôi</button>`,
-  )
+    )
+  } catch (error) {
+    if (fromPage) modal.close()
+    throw error
+  }
   for (const b of modal.querySelectorAll('.copy-unit'))
     b.onclick = async () => {
       try {
@@ -673,32 +689,14 @@ function support(order) {
     }
   }
 }
-async function orders() {
-  if (!shop.email) return login(orders)
-  const list = await api('orders')
-  show(
-    'Đơn hàng của tôi',
-    list.length
-      ? `<label class="search">${icon('search')}<input type="search" aria-label="Tìm đơn hàng" placeholder="Mã đơn hoặc tên sản phẩm" id="orderQuery"></label><div id="orders"></div>`
-      : '<p>Bạn chưa đặt đơn hàng nào.</p><button class="primary" data-do="browse">Chọn sản phẩm</button>',
-  )
-  if (!list.length) return
-  const container = $('#orders')
-  function display() {
-    const query = normalizeSearch($('#orderQuery').value)
-    container.innerHTML =
-      list
-        .filter((o) =>
-          normalizeSearch([o.code, o.state, ...o.items.map((p) => p.name)].join(' ')).includes(query),
-        )
-        .map((o) => {
-          const reply = o.messages.at(-1)?.author
-          const code = escapeText(o.code || o.id.slice(0, 8))
-          const id = escapeText(o.id)
-          const again =
-            o.status === 'paid' &&
-            o.items.every((item) => available(shop.products.find((p) => p.id === item.id)) >= item.q)
-          return `<div class="order">
+function orderCard(o) {
+  const reply = o.messages.at(-1)?.author
+  const code = escapeText(o.code || o.id.slice(0, 8))
+  const id = escapeText(o.id)
+  const again =
+    o.status === 'paid' &&
+    o.items.every((item) => available(shop.products.find((p) => p.id === item.id)) >= item.q)
+  return `<div class="order">
       <div class="row"><b>#${code}</b>${badge(o.status, o.state)}</div>
       <small>${dateText(o.created)} · ${o.method === 'wallet' ? 'Ví ProMart' : o.method === 'payos' ? 'payOS' : 'Đơn thử nghiệm'}</small>
       ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}</summary><small>${p.months} tháng · ${money(p.price)} mỗi gói · ${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
@@ -718,11 +716,8 @@ async function orders() {
       <button data-download="${id}">${icon('download')}Tải đơn</button>
       ${again ? `<button data-repeat="${id}">${icon('repeat')}Mua lại</button>` : ''}
       </div></div>`
-        })
-        .join('') || '<p>Không tìm thấy đơn hàng.</p>'
-    paint()
-  }
-  $('#orderQuery').oninput = display
+}
+function bindOrders(container, list) {
   container.onclick = (e) => {
     const b = e.target.closest('[data-thread],[data-download],[data-repeat]')
     if (!b) return
@@ -732,21 +727,35 @@ async function orders() {
     if (download) return orderSummary(order)
     checkout(Object.fromEntries(order.items.map((p) => [p.id, p.q])), false)
   }
-  display()
 }
-function help() {
+async function orders() {
+  if (!shop.email) return login(orders)
+  const list = await api('orders')
   show(
-    'Hướng dẫn mua hàng',
-    `<b>1. Chọn sản phẩm</b><small>Chọn Mua ngay hoặc thêm vào giỏ. Đăng nhập bằng tài khoản ProMart của bạn.</small>
-    <b>2. Chọn phương thức thanh toán</b><small>Dùng số dư ví hoặc quét VietQR qua payOS. Bạn cũng có thể nạp ví trước để mua nhanh. Không cung cấp mật khẩu ngân hàng cho cửa hàng.</small>
-    <b>3. Kiểm tra kết quả</b><small>Mở Đơn hàng hoặc Lịch sử ví. Nếu đã chuyển tiền, chọn Kiểm tra thanh toán và giữ lại biên lai. Không thanh toán lại.</small>
-    <b>4. Nhận gói Pro</b><small>Vào Đơn hàng → Nhận gói Pro để lấy hàng tự động. Với gói nâng cấp theo email, mở Xem trạng thái nâng cấp để theo dõi.</small>
-    <button class="primary" data-do="browse">Xem sản phẩm</button>`,
+    'Đơn hàng của tôi',
+    list.length
+      ? `<label class="search">${icon('search')}<input type="search" aria-label="Tìm đơn hàng" placeholder="Mã đơn hoặc tên sản phẩm" id="orderQuery"></label><div id="orders"></div>`
+      : '<p>Bạn chưa đặt đơn hàng nào.</p><button class="primary" data-do="browse">Chọn sản phẩm</button>',
   )
+  if (!list.length) return
+  const container = $('#orders')
+  function display() {
+    const query = normalizeSearch($('#orderQuery').value)
+    container.innerHTML =
+      list
+        .filter((o) =>
+          normalizeSearch([o.code, o.state, ...o.items.map((p) => p.name)].join(' ')).includes(query),
+        )
+        .map(orderCard)
+        .join('') || '<p>Không tìm thấy đơn hàng.</p>'
+    paint()
+  }
+  $('#orderQuery').oninput = display
+  bindOrders(container, list)
+  display()
 }
 const actions = {
   close: () => modal.close(),
-  help,
   account,
   orders,
   receive,
@@ -756,11 +765,13 @@ const actions = {
   login: () => login(authNext),
   logout: async () => {
     await api('logout', {})
+    sessionEvents?.postMessage('logout')
     deliveryEmails = {}
     for (const key of Object.keys(sessionStorage)) {
       if (key.startsWith('resume:') || key.startsWith('intent:' + shop.email)) sessionStorage.removeItem(key)
     }
     modal.close()
+    if (accountPage) return location.replace('/')
     await loadShop()
   },
   visibility: () => {
@@ -768,9 +779,11 @@ const actions = {
     hidden = !hidden
     localStorage.hideBalance = String(hidden)
     syncHeader()
+    if (accountPage) updateProfileBalance()
   },
   browse: () => {
     modal.close()
+    if (accountPage) return location.assign('/#catalog')
     $('#catalog').scrollIntoView({ behavior: 'smooth' })
   },
   reset: () => {
@@ -787,6 +800,7 @@ const actions = {
   like: (i) => {
     likes = likes.includes(+i) ? likes.filter((id) => id !== +i) : [...likes, +i]
     localStorage.likes = JSON.stringify(likes)
+    if (accountPage && personalData) renderPersonal()
     render()
   },
   detail,
@@ -822,6 +836,7 @@ document.addEventListener('click', async (e) => {
   } catch (error) {
     if (error.status === 401) {
       await loadShop()
+      if (accountPage) await refreshPersonal()
       login()
     } else showError(error)
   } finally {
@@ -844,6 +859,7 @@ async function start() {
         .join('\n')
     })
     .catch(() => {})
+  if (accountPage) return refreshPersonal()
   const code = new URLSearchParams(location.search).get('payment')
   if (code && /^\d{12}$/.test(code)) {
     history.replaceState(null, '', '/')

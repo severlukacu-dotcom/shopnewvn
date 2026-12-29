@@ -1,0 +1,254 @@
+a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  text-decoration: none;
+  color: inherit;
+  font-weight: 600;
+}
+.bar .brand {
+  margin-right: auto;
+}
+.intro,
+.narrative .row,
+.actions,
+.safety,
+.chapters button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.intro {
+  justify-content: space-between;
+  margin: 36px 0 24px;
+}
+h1 {
+  margin: 0;
+  font-size: clamp(25px, 3vw, 34px);
+  letter-spacing: -1.3px;
+}
+h2 {
+  font-size: 20px;
+  letter-spacing: -0.5px;
+}
+.intro p,
+.narrative p,
+.safety p {
+  margin: 7px 0 0;
+}
+.download {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+.lesson {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 24px;
+  align-items: start;
+}
+.player,
+.chapters,
+details {
+  background: white;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 28px #24397e07;
+}
+.player {
+  overflow: hidden;
+}
+.screen {
+  position: relative;
+}
+#playGuide {
+  position: absolute;
+  top: 48%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  width: clamp(48px, 7vw, 72px);
+  aspect-ratio: 1;
+  background: #244be4;
+  color: white;
+  border: 3px solid white;
+  box-shadow: 0 6px 28px #092ca055;
+}
+#playGuide:hover {
+  background: #1835b9;
+  scale: 1.03;
+}
+#playGuide svg {
+  fill: currentColor;
+  width: 40%;
+  height: 40%;
+  margin-left: 5%;
+}
+video {
+  display: block;
+  aspect-ratio: 16/9;
+  width: 100%;
+  background: #131b33;
+  scroll-margin-top: 10px;
+}
+.narrative,
+.chapters {
+  padding: 22px 24px;
+}
+.narrative {
+  min-height: 125px;
+}
+#stepNumber {
+  color: var(--accent);
+  font-size: 13px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.chapters > small {
+  margin-top: 6px;
+}
+#chapters {
+  margin: 16px -10px -6px;
+  display: grid;
+  gap: 4px;
+}
+.chapters button {
+  border-radius: 12px;
+  justify-content: flex-start;
+  padding: 10px 12px;
+  text-align: left;
+}
+.chapters button span {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #f1f4fb;
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+.chapters button small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.chapters button:hover,
+.chapters [aria-current] {
+  color: #284ade;
+  background: #edf1ff;
+}
+.chapters [aria-current] span {
+  background: var(--accent);
+  color: white;
+}
+.chapters [aria-current] small {
+  color: inherit;
+}
+.safety {
+  align-items: flex-start;
+  margin: 22px 0;
+  background: #eaf1ff;
+  border-radius: 16px;
+  padding: 18px 22px;
+  color: #183d99;
+}
+.safety svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.safety p {
+  margin-top: 4px;
+  color: #364c77;
+}
+.actions {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.actions .outline {
+  padding: 12px 18px;
+}
+details {
+  padding: 20px 24px;
+  margin: 28px 0 18px;
+}
+summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+ol {
+  padding-left: 20px;
+  margin-top: 24px;
+}
+li p {
+  margin: 5px 0 16px;
+}
+.credits {
+  font-size: 12px;
+  margin: 0 0 36px;
+}
+.credits a {
+  text-decoration: underline;
+  display: inline;
+}
+@media (max-width: 1000px) {
+  .lesson {
+    gap: 16px;
+    grid-template-columns: minmax(0, 1fr) 285px;
+  }
+  .chapters {
+    padding: 16px;
+  }
+  .chapters button {
+    padding: 7px 10px;
+    font-size: 13px;
+    gap: 8px;
+  }
+}
+@media (max-width: 840px) {
+  .lesson {
+    grid-template-columns: 1fr;
+  }
+  .narrative {
+    padding: 18px;
+  }
+  .intro {
+    margin: 24px 0 18px;
+  }
+  #chapters {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 640px) {
+  .bar a span {
+    display: none;
+  }
+  .bar .outline {
+    font-size: 13px;
+    padding: 9px;
+  }
+  .intro {
+    flex-wrap: wrap;
+  }
+  .download {
+    font-size: 13px;
+  }
+  .narrative {
+    min-height: 164px;
+  }
+  #chapters {
+    grid-template-columns: 1fr;
+    margin: 10px -6px -6px;
+  }
+  h2 {
+    font-size: 17px;
+  }
+  .safety,
+  details {
+    padding: 16px;
+  }
+  .actions {
+    font-size: 13px;
+    gap: 8px;
+  }
+  .actions a {
+    padding: 12px;
+  }
+}

@@ -786,8 +786,14 @@ footer {
   .ctas button {
     height: 36px;
   }
-  .ctas button:last-child {
-    display: none;
+  .ctas {
+    flex-direction: column;
+    align-items: start;
+    gap: 8px;
+  }
+  .ctas .watch-guide {
+    font-size: 12px;
+    min-height: 25px;
   }
   .scene {
     width: 52%;
@@ -1104,4 +1110,32 @@ dialog .search {
   cursor: pointer;
   color: #2542bc;
   font-weight: 600;
+}
+
+.watch-guide {
+  color: white;
+  min-height: 42px;
+}
+.watch-guide:hover {
+  color: white;
+  text-decoration: underline;
+}
+.watch-guide svg {
+  width: 19px;
+  height: 19px;
+}
+@media (max-width: 540px) {
+  .ctas .watch-guide {
+    font-size: 11px;
+  }
+  .watch-guide svg {
+    width: 16px;
+  }
+  .copy {
+    padding-block: 18px;
+  }
+  .scene {
+    height: 75%;
+    top: 14%;
+  }
 }
