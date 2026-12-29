@@ -1,6 +1,14 @@
 const { MongoClient } = require('mongodb')
 
 const unique = {
+  vouchers: 'id',
+  reviews: 'id',
+  design: 'id',
+  warranties: 'id',
+  audit: 'id',
+  alerts: 'id',
+  outbox: 'id',
+  challenges: 'id',
   storefront: 'id',
   support_messages: 'id',
   users: 'email',
@@ -36,6 +44,13 @@ async function mongo(uri, name) {
     await db
       .collection('admins')
       .createIndex({ managed: 1 }, { unique: true, partialFilterExpression: { managed: 1 } })
+    await db
+      .collection('users')
+      .createIndex(
+        { google_id: 1 },
+        { unique: true, partialFilterExpression: { google_id: { $type: 'string' } } },
+      )
+    await db.collection('alerts').createIndex({ email: 1, created: -1 })
     await db.collection('delivery_units').createIndex({ product: 1, state: 1 })
     await db.collection('delivery_units').createIndex({ order_id: 1, state: 1 })
     await db.collection('payments').createIndex({ email: 1, request_key: 1 }, { unique: true })
@@ -77,6 +92,20 @@ async function mongo(uri, name) {
       },
       async cleanSessions(table) {
         await db.collection(table).deleteMany({ expires: { $lte: Date.now() } }, { session })
+      },
+      async soldItems(email) {
+        return db
+          .collection('payments')
+          .aggregate(
+            [
+              { $match: { status: 'paid', order_id: { $type: 'string' }, ...(email ? { email } : {}) } },
+              { $lookup: { from: 'orders', localField: 'order_id', foreignField: 'id', as: 'order' } },
+              { $unwind: '$order' },
+              { $project: { _id: 0, items: '$order.items' } },
+            ],
+            { session },
+          )
+          .toArray()
       },
       async balance(email) {
         const entry = await db

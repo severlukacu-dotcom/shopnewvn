@@ -53,6 +53,26 @@ Sau khi ví đã trừ tiền hoặc máy chủ xác minh thanh toán với payO
 - Khách mở **Đơn hàng → Hỗ trợ** để gửi yêu cầu. Xem **Hỗ trợ → Chờ trả lời** trong trang quản trị và chọn **Làm mới** để kiểm tra tin mới. Phản hồi hiển thị trong cùng đơn. Không gửi mật khẩu hoặc mã kích hoạt qua hỗ trợ. Người bán tự đối soát và xử lý yêu cầu hoàn tiền.
 - **Xuất CSV** tải tất cả kết quả đã lọc của danh mục, đơn hàng hoặc giao dịch. Báo cáo loại trừ email khách, tin nhắn và nội dung giao từ kho. Tệp **Tải đơn** của khách là bản tóm tắt đơn, không phải hóa đơn thuế.
 
+## Vận hành cửa hàng và khuyến mãi
+
+- Vào **Admin → Giao diện** để đổi tên, màu, ảnh logo, số điện thoại Zalo, tên hoặc ID Messenger và 1–5 banner. Ảnh được thu nhỏ và mã hóa lại thành WebP. Để các tiêu đề trống nếu muốn dùng các trang giới thiệu có sẵn.
+- **Sản phẩm → Thêm sản phẩm** tạo một mã hàng cho từng thời hạn. Giữ sản phẩm đầu tiên làm gốc. Với mỗi thời hạn khác, chọn cùng sản phẩm gốc ở ô nhóm thời hạn. Mỗi gói có giá, giá vốn, kho, giấy phép và thời gian Flash Sale riêng. Thời hạn chưa cấu hình không bán được. Giá Flash Sale được máy chủ kiểm tra lại khi chốt đơn.
+- Sản phẩm cũ tiếp tục dùng trạng thái cũ và được gắn cờ cần rà soát. Sản phẩm tạo trong giao diện chuyển sang chờ xác minh. Chủ shop kiểm tra chứng từ trước khi chọn Đã kiểm tra quyền phân phối, ghi nguồn và điều kiện cấp phép. Gói đang chờ, bị dừng hoặc hết quyền sẽ bị chặn khi đặt hàng. Phần mềm không tự xác minh với nhà cung cấp.
+- **Voucher** quản lý mức giảm, thời gian, số lượt, giá trị đơn tối thiểu. Mã dùng được sau giảm giá theo thời gian. Mỗi đơn chờ giữ một lượt cho đến khi thanh toán hoặc xác nhận hủy, lỗi, hết hạn. Đơn cần đối soát giữ nguyên lượt đã cấp. Thời gian nhập trong trình duyệt theo múi giờ máy quản trị.
+- **Báo cáo** nhóm đơn đã thanh toán theo giờ Việt Nam. Chỉ tính lãi gộp cho đơn có đủ giá vốn khi tạo. Mục **Khách hàng → Lịch sử & khóa** thu hồi phiên khi khóa. **Bảo hành** xử lý vấn đề theo đơn và đồng bộ vào hỗ trợ. **Nhật ký** hiển thị 150 bản ghi gần nhất.
+- **Nhân viên** cấp vai trò kho hoặc hỗ trợ. Nhân viên kho không có quyền duyệt nguồn mới. Nhân viên hỗ trợ thấy đơn và thông tin giao, có thể hoàn tất và phản hồi. Chỉ cấp tài khoản cho người được phép xử lý dữ liệu tương ứng.
+- **2FA** dùng ứng dụng TOTP của từng quản trị viên. Cần mật khẩu để tạo QR và mã 6 số để xác nhận. Lưu khóa dự phòng an toàn trước khi bật. Bật hoặc tắt sẽ đăng xuất mọi phiên quản trị của tài khoản này. Không đổi hoặc làm mất PROMART_CONFIG_KEY. Nó bảo vệ cả cấu hình thanh toán, kho và 2FA.
+- Thông báo thiết bị lạ dựa vào thay đổi trình duyệt hoặc hệ điều hành, không xác định duy nhất một thiết bị vật lý. Khách xem và thu hồi phiên ở Bảo mật. Cảnh báo hạn dùng xuất hiện trong tài khoản từ 3 ngày trước hạn dự kiến. Gia hạn cần xác nhận lại giá, không trừ tiền tự động. Hạng Bạc, Vàng, Kim cương lần lượt từ 30, 100, 300 điểm. Mỗi 10.000đ đã mua được một điểm, không bao gồm nạp ví.
+
+## Tùy chọn tích hợp trên Render
+
+Trong **Environment** của chính dịch vụ, giữ nguyên các biến hiện có. Không đưa khóa, mật khẩu, ảnh QR xác thực hay dữ liệu thật lên Git. Xem trạng thái trong **Admin → Kết nối**.
+
+- Google Cloud Console cần OAuth 2.0 loại Web application với URI chuyển hướng bằng tên miền HTTPS của shop cộng đường dẫn `/api/google/callback`. Đặt `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET`. Máy chủ dùng APP_URL hoặc RENDER_EXTERNAL_URL. Hỗ trợ Gmail và Google Workspace. Tài khoản trùng email cần đăng nhập bằng mật khẩu rồi liên kết tại Bảo mật.
+- Xác minh tên miền gửi trên Resend và đặt `RESEND_API_KEY`, `MAIL_FROM` là địa chỉ đã được phép gửi. OTP có hiệu lực 10 phút, tối đa 5 lần nhập. Khách xác minh email trong Bảo mật để nhận thư thanh toán. Tác vụ chạy mỗi phút khi máy chủ hoạt động, gửi lại tối đa 8 lần. Khóa Google và Resend phải là giá trị thật. Trạng thái đã cấu hình chỉ kiểm tra sự có mặt của biến.
+- Khi dùng MongoDB với PROMART_CONFIG_KEY, tác vụ sao lưu chạy khi khởi động và mỗi 24 giờ lúc máy chủ hoạt động. Render Free có thể ngủ và chạy bù lúc thức. Mặc định giữ ba bản mã hóa gần nhất trong collection `promart_snapshots` của cùng DB. Bản sao cùng cụm không bảo vệ khi mất cụm. Đặt `BACKUP_MONGODB_URI` tới cụm độc lập để tách nơi lưu, `BACKUP_KEY` riêng tối thiểu 32 ký tự nếu muốn. Sao lưu cả khóa ở nơi độc lập. Giới hạn dữ liệu gốc 32 MiB và bản nén 15 MiB. Nếu vượt giới hạn, bật sao lưu do nhà cung cấp quản lý. `AUTO_BACKUP=false` tắt tác vụ.
+- Kiểm tra khôi phục bằng `node --env-file-if-exists=.env backup.js promart_restore_check` với môi trường có quyền ghi DB mới. Chỉ khôi phục bản mới nhất vào DB trống có tiền tố `promart_restore_`. Xác minh đơn hàng, đối soát payOS và kiểm tra khóa trước khi cân nhắc chuyển sang bản phục hồi. Không tự động đổi DB đang phục vụ.
+
 ## Chạy cửa hàng
 
 ```sh

@@ -48,7 +48,7 @@ function limit(count, windowMs = 60000) {
   })
 }
 
-function installAuth(app, db, secure) {
+function installAuth(app, db, secure, identity) {
   const attempts = limit(12, 5 * 60000)
   for (const admin of [false, true]) {
     const base = admin ? '/api/admin' : '/api'
@@ -69,14 +69,37 @@ function installAuth(app, db, secure) {
       if (!pattern.test(req.headers.cookie || '')) return next()
       const session = await db.one(sessions, { token: token(req) })
       if (session && session.expires > Date.now()) {
-        if (admin) req.admin = session.email
-        else req.email = session.email
+        if (admin) {
+          const staff = await db.one('admins', { email: session.email })
+          if (staff && !staff.disabled) {
+            req.admin = session.email
+            req.role = staff.role || 'owner'
+            req.mfa = !!staff.factor
+          }
+        } else {
+          req.email = session.email
+          req.sessionToken = session.token
+        }
       }
       next()
     })
     if (!admin)
       installCustomerProfile(app, db, { token, name: cookie, options: { ...cookieOptions, maxAge } })
-    app.post(base + '/auth', attempts, async (req, res) => {
+    const perAccount = rateLimit({
+      windowMs: 10 * 60000,
+      limit: 8,
+      skipSuccessfulRequests: true,
+      standardHeaders: true,
+      legacyHeaders: false,
+      keyGenerator: (req) =>
+        digest(
+          String(req.body.email || '')
+            .trim()
+            .toLowerCase(),
+        ),
+      message: { error: 'Đăng nhập sai nhiều lần. Vui lòng thử lại sau 10 phút.' },
+    })
+    app.post(base + '/auth', attempts, perAccount, async (req, res) => {
       const { password, register, invite } = req.body
       const email = String(req.body.email || '')
         .trim()
@@ -117,9 +140,10 @@ function installAuth(app, db, secure) {
           ) {
             throw new ShopError(401, 'Email hoặc mật khẩu không chính xác.')
           }
+          const info = await identity.login(tx, req, admin, email)
           await tx.remove(sessions, { token: token(req) })
           await tx.cleanSessions(sessions)
-          await tx.insert(sessions, { token: digest(sid), email, expires: Date.now() + maxAge })
+          await tx.insert(sessions, { token: digest(sid), email, ...info, expires: Date.now() + maxAge })
         })
       } catch (err) {
         if (err.code === 11000) throw new ShopError(409, 'Email đã được đăng ký.')
@@ -191,7 +215,13 @@ function installCustomerProfile(app, db, cookie) {
       )
         throw new ShopError(401, 'Phiên đã hết hạn. Vui lòng đăng nhập lại.')
       await tx.remove('sessions', { email })
-      await tx.insert('sessions', { token: digest(sid), email, expires: now + cookie.options.maxAge })
+      await tx.insert('sessions', {
+        token: digest(sid),
+        email,
+        created: now,
+        device: session.device || 'Trình duyệt hiện tại',
+        expires: now + cookie.options.maxAge,
+      })
     })
     res.cookie(cookie.name, sid, cookie.options).json({ passwordChanged: now })
   })

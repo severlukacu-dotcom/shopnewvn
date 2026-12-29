@@ -4,6 +4,10 @@ const sections = {
   'tong-quan': ['layout-dashboard', 'Tổng quan'],
   'don-hang': ['package', 'Đơn hàng'],
   'giao-dich': ['wallet', 'Ví & giao dịch', 'Ví'],
+  'goi-pro': ['calendar-clock', 'Gói của tôi'],
+  'thong-bao': ['bell', 'Thông báo'],
+  vip: ['award', 'Thành viên VIP', 'VIP'],
+  'bao-hanh': ['shield-plus', 'Bảo hành'],
   'yeu-thich': ['heart', 'Yêu thích'],
   'ho-tro': ['messages-square', 'Hỗ trợ'],
   'ho-so': ['user-round', 'Hồ sơ'],
@@ -41,10 +45,15 @@ async function refreshPersonal() {
   const sequence = ++refreshIndex
   if (!shop.email) return guestPage()
   try {
-    const [profile, purchases, purse] = await Promise.all([api('profile'), api('orders'), api('wallet')])
+    const [profile, purchases, purse, member] = await Promise.all([
+      api('profile'),
+      api('orders'),
+      api('wallet'),
+      api('member'),
+    ])
     if (sequence !== refreshIndex) return
     if (profile.email !== shop.email) return location.reload()
-    personalData = { profile, purchases, purse }
+    personalData = { profile, purchases, purse, member }
     shop.balance = purse.balance
     syncHeader()
     renderPersonal()
@@ -66,6 +75,8 @@ function initials(profile) {
   return escapeText((parts[0].slice(0, 1) + (parts.length > 1 ? parts.at(-1).slice(0, 1) : '')).toUpperCase())
 }
 function avatar(profile) {
+  if (personalData?.member.photo)
+    return `<img class="avatar" alt="" src="${escapeText(personalData.member.photo)}">`
   return `<span aria-hidden="true" class="avatar" data-color="${profile.color}">${initials(profile)}</span>`
 }
 function profileBalance() {
@@ -113,6 +124,7 @@ function overview({ profile, purchases }) {
     `<div class="personal-stats">${profileBalance()}
     <a href="#don-hang" class="stat"><span>${icon('package-check')}Đơn đã thanh toán</span><strong>${paid.length}</strong><small>${open ? open + ' đơn chờ nâng cấp' : purchases.length + ' đơn đã tạo'}</small></a>
     <a href="#giao-dich" class="stat"><span>${icon('chart-no-axes-combined')}Tổng chi tiêu</span><strong>${money(spending)}</strong><small>Đơn trả bằng ví và payOS</small></a></div>
+    ${membershipSummary(spending)}
     ${replies ? `<a class="support-alert" href="#ho-tro">${icon('messages-square')}Cửa hàng đã trả lời trong ${replies} đơn. Xem phản hồi ${icon('chevron-right')}</a>` : ''}
     ${orderPanel(purchases.slice(0, 3), true)}
     <a class="tutorial-banner" href="/huong-dan">${icon('circle-play')}<span>Hướng dẫn mua hàng<small>Video từ bước đăng nhập đến nhận gói Pro</small></span>${icon('arrow-right')}</a>`
@@ -200,9 +212,17 @@ function renderPersonal() {
       orderPanel(purchases),
     'giao-dich': accountTransactions,
     'ho-tro': accountSupport,
+    'goi-pro': ['calendar-clock', 'Gói của tôi'],
+    'thong-bao': ['bell', 'Thông báo'],
+    vip: ['award', 'Thành viên VIP', 'VIP'],
+    'bao-hanh': ['shield-plus', 'Bảo hành'],
     'yeu-thich': favorites,
-    'ho-so': editAccount,
-    'bao-mat': security,
+    'goi-pro': myPlans,
+    'thong-bao': inbox,
+    vip: benefitView,
+    'bao-hanh': warranties,
+    'ho-so': (data) => editAccount(data) + photoControls(),
+    'bao-mat': (data) => security(data) + loginDevices(data),
   }[tab]
   personal.innerHTML = `<aside class="account-sidebar">
     <a href="#ho-so" class="profile-id">${avatar(p)}<span>${escapeText(p.name || 'Tài khoản của tôi')}<small>${escapeText(p.email)}</small></span></a>
@@ -248,6 +268,7 @@ function renderPersonal() {
     $('#personalQuery').oninput = $('#personalStatus').onchange = filter
   }
   if ($('#userInfo')) {
+    bindPhoto()
     $('#userInfo').oninput = () => {
       const values = Object.fromEntries(new FormData($('#userInfo')))
       $('.avatar-picker .avatar').outerHTML = avatar({ ...p, ...values, name: values.name.trim() })

@@ -38,11 +38,13 @@ let page = 0
 const pageSize = 12
 const awaiting = (o) => o.messages.at(-1)?.author === 'buyer'
 const pending = (o) => o.status === 'paid' && o.state === 'Đã thanh toán'
-const inventory = (p) => (!p.active ? 'Đã ẩn' : p.locked ? 'Đã khóa' : !p.stock ? 'Hết hàng' : 'Đang bán')
+const inventory = (p) =>
+  !p.active ? 'Đã ẩn' : p.locked || p.blocked ? 'Đã khóa' : !p.stock ? 'Hết hàng' : 'Đang bán'
 const groups = {
   products: {
     'Đang bán': (r) => inventory(r) === 'Đang bán',
-    'Sắp hết (1–3)': (r) => inventory(r) === 'Đang bán' && r.stock <= 3,
+    'Cảnh báo kho': (r) => r.active && r.stock <= data.design.warning,
+    'Rà soát quyền': (r) => r.active && (!r.rights || r.rights === 'legacy' || r.blocked),
     'Hết hàng': (r) => inventory(r) === 'Hết hàng',
     'Đã khóa': (r) => r.locked,
     'Đã ẩn': (r) => !r.active,
@@ -199,6 +201,7 @@ async function dashboard() {
       selectTab(b.dataset.target, b.dataset.filter)
       $('.panel').scrollIntoView({ block: 'nearest' })
     }
+  management()
   table()
 }
 function table() {
@@ -213,7 +216,7 @@ function table() {
     products: ['Sản phẩm', 'Danh mục', 'Giá bán', 'Có sẵn', 'Trạng thái', 'Thao tác'],
     orders: ['Đơn hàng', 'Sản phẩm', 'Tổng tiền', 'Trạng thái', 'Thao tác'],
     transactions: ['Giao dịch', 'Loại', 'Số tiền', 'Trạng thái', 'Thao tác'],
-    customers: ['Email', 'Số dư ví'],
+    customers: ['Email', 'Số dư ví', 'Trạng thái', 'Thao tác'],
     support: ['Đơn hàng', 'Tin nhắn mới nhất', 'Trạng thái', 'Thao tác'],
   }[tab]
   const filters = groups[tab]
@@ -269,16 +272,24 @@ function table() {
         `<b class="stock-value">${r.stock.toLocaleString('vi-VN')}</b>${r.reserved ? '<small>Đang giữ ' + r.reserved + '</small>' : ''}`,
         !r.active
           ? badge('', 'Đã ẩn')
-          : r.locked
-            ? badge('pending', 'Đã khóa')
-            : !r.stock
-              ? badge('failed', 'Hết hàng')
-              : badge('paid', 'Đang bán'),
+          : r.blocked
+            ? badge('failed', 'Dừng phân phối')
+            : r.locked
+              ? badge('pending', 'Đã khóa')
+              : !r.stock
+                ? badge('failed', 'Hết hàng')
+                : badge('paid', 'Đang bán'),
         `<div class="row-actions"><button class="outline" data-product="${r.id}">${icon('pencil')} Sửa</button>
         <button class="outline" data-lock="${r.id}" aria-label="${r.locked ? 'Mở khóa' : 'Khóa'} ${escapeText(r.name)}">${icon(r.locked ? 'lock-open' : 'lock-keyhole')} ${r.locked ? 'Mở khóa' : 'Khóa'}</button></div>`,
       ]
     const email = escapeText(r.email)
-    if (tab === 'customers') return [email, money(r.balance)]
+    if (tab === 'customers')
+      return [
+        email,
+        money(r.balance),
+        r.blocked ? badge('failed', 'Đã khóa') : badge('paid', 'Hoạt động'),
+        `<button class="outline" data-customer="${email}">Lịch sử & khóa</button>`,
+      ]
     const details = `<b>#${r.code || r.id.slice(0, 8)}</b><small>${email}</small><small>${dateText(r.created)}</small>`
     if (tab === 'support') {
       const last = r.messages.at(-1)
@@ -290,9 +301,10 @@ function table() {
       ]
     }
     const method = r.method === 'payos' ? 'payOS' : r.method === 'wallet' ? 'Ví ProMart' : 'Thử nghiệm'
-    const check = ['pending', 'review'].includes(r.status)
-      ? `<button class="outline" data-check="${r.code}">Đối soát</button>`
-      : '—'
+    const check =
+      data.role === 'owner' && ['pending', 'review'].includes(r.status)
+        ? `<button class="outline" data-check="${r.code}">Đối soát</button>`
+        : '—'
     if (tab === 'transactions')
       return [
         details,
@@ -310,7 +322,11 @@ function table() {
             `<div class="fulfillment"><b>${escapeText(p.name)} × ${p.q}</b>${p.delivery === 'auto' ? `<small>${r.status === 'paid' ? 'Đã giao tự động' : 'Giao tự động'}</small>` : r.status === 'paid' ? `<small>Nâng cấp cho</small>${(p.recipients || [r.email]).map((email) => `<div class="recipient">${escapeText(email)}</div>`).join('')}` : '<small>Nâng cấp theo email</small>'}</div>`,
         )
         .join(''),
-      money(r.total) + '<small>' + method + '</small>',
+      money(r.total) +
+        '<small>' +
+        method +
+        '</small>' +
+        (r.voucher ? `<small>${escapeText(r.voucher)} · −${money(r.discount)}</small>` : ''),
       badge(r.status, r.state),
       complete ? `<button class="primary" data-complete="${r.id}">Đã nâng cấp</button>` : check,
     ]
@@ -322,6 +338,8 @@ function table() {
   paint()
 }
 root.addEventListener('click', async (e) => {
+  const person = e.target.closest('[data-customer]')
+  if (person) return customerDetail(person.dataset.customer)
   const thread = e.target.closest('[data-reply]')
   if (thread) return reply(data.support.find((o) => o.id === thread.dataset.reply))
   const edit = e.target.closest('[data-product]')
@@ -469,6 +487,7 @@ function editProduct(p) {
       <label>Thời hạn (tháng)<input type="number" required name="months" min="1" max="120" value="${p?.months || 1}"></label>
       <label id="manualStock">Số lượng có sẵn<input type="number" required name="stock" inputmode="numeric" min="0" max="1000000" step="1" value="${p?.stock ?? 0}"></label>
     </div>
+    ${productExtra(p)}
     <label>Cách giao gói Pro<select name="delivery">
       ${option('manual', 'Nâng cấp thủ công theo email', p?.delivery || 'manual')}
       ${option('auto', 'Giao tự động từ kho', p?.delivery)}
@@ -494,6 +513,7 @@ function editProduct(p) {
     async (f) => {
       await api('admin/products' + (p ? '/' + p.id : ''), {
         ...f,
+        ...extraValues(f),
         price: +f.price,
         old: f.old ? +f.old : null,
         months: +f.months,

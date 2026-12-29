@@ -75,6 +75,7 @@ function authForm(register, admin = false) {
     <label>Email<input required type="email" name="email" maxlength="254" autocomplete="username" placeholder="ban@example.com"></label>
     <label>Mật khẩu<div class="password"><input required type="password" name="password" minlength="${min}" maxlength="128" placeholder="Tối thiểu ${min} ký tự" autocomplete="${register ? 'new' : 'current'}-password"><button type="button" data-do="reveal" aria-label="Hiện hoặc ẩn mật khẩu">${icon('eye')}</button></div></label>
     ${register ? '<label>Nhập lại mật khẩu<input type="password" name="repeat" required autocomplete="new-password" placeholder="Xác nhận mật khẩu"></label>' : ''}
+    ${admin && !register ? '<label>Mã 2FA nếu đã bật<input name="factor" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="Mã từ ứng dụng xác thực"></label>' : ''}
     ${register && !admin ? agreementBox('điều khoản sử dụng') : ''}
     <small role="alert" class="error"></small>
     <button class="primary">${register ? 'Tạo tài khoản' : 'Đăng nhập'} ${icon('arrow-right')}</button>
@@ -106,6 +107,7 @@ function bindAuth(register, admin, success, terms) {
         password,
         register,
         invite,
+        factor: form.elements.factor?.value,
         terms: form.elements.agree?.checked ? terms : undefined,
       })
       await success()

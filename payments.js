@@ -5,6 +5,7 @@ const { ShopError } = require('./database')
 const { customer, limit } = require('./auth')
 const { profile } = require('./storefront')
 const { agreement } = require('./policy')
+const { discount } = require('./commerce')
 const { recipients } = require('./delivery')
 
 const keyNames = ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY']
@@ -76,7 +77,7 @@ function quote(data, products, email) {
   })
   if (!items.length) throw new ShopError(400, 'Giỏ hàng đang trống.')
   const amount = items.reduce((sum, p) => sum + p.price * p.q, 0)
-  if (data.amount !== amount) throw new ShopError(409, 'Giá đã thay đổi. Vui lòng tải lại trang.')
+
   return { amount, items }
 }
 
@@ -109,15 +110,24 @@ function payments(db, settings, catalog) {
         const order = await tx.one('orders', { id: p.order_id })
         const items = JSON.parse(order.items)
         await catalog.adjust(tx, items, status === 'paid' ? 'sell' : 'release', p.order_id)
+        if (status !== 'paid' && order.voucher) {
+          const row = await tx.one('vouchers', { id: order.voucher })
+          if (row?.used) await tx.update('vouchers', { id: order.voucher }, { used: row.used - 1 })
+        }
         if (status === 'paid' && items.every((item) => item.delivery === 'auto')) state = 'Hoàn tất'
       }
-      await tx.update('orders', { id: p.order_id }, { state })
+      await tx.update(
+        'orders',
+        { id: p.order_id },
+        { state, ...(state === 'Hoàn tất' ? { completed: now } : {}) },
+      )
     }
     await tx.update(
       'payments',
       { code: p.code },
       { status, paid_at: status === 'paid' ? now : null, held: status === 'review' ? p.held : 0 },
     )
+    if (status === 'paid') await settings.receipt?.(tx, p)
     if (status === 'paid' && (!p.order_id || p.method === 'wallet')) {
       await tx.insert('wallet_entries', {
         code: p.code,
@@ -135,7 +145,8 @@ function payments(db, settings, catalog) {
     async function attempt(tx) {
       const old = await tx.one('payments', { email, request_key: key })
       if (old) {
-        const previous = old.order_id && JSON.parse((await tx.one('orders', { id: old.order_id })).items)
+        const order = old.order_id && (await tx.one('orders', { id: old.order_id }))
+        const previous = order && JSON.parse(order.items)
         const matches = previous
           ? data.kind === 'order' &&
             data.cart &&
@@ -147,17 +158,27 @@ function payments(db, settings, catalog) {
                   JSON.stringify(p.recipients) === JSON.stringify(recipients(data, p, email))),
             )
           : data.kind === 'topup'
-        if (old.amount !== data.amount || old.method !== method || !matches) {
+        if (
+          (order?.voucher || '') !== (data.voucher || '') ||
+          old.amount !== data.amount ||
+          old.method !== method ||
+          !matches
+        ) {
           throw new ShopError(409, 'Yêu cầu đã được sử dụng cho giao dịch khác.')
         }
         return { code: old.code }
       }
       const consent = agreement(data)
-      const { amount, items } = quote(
+      const { amount: subtotal, items } = quote(
         data,
         Object.fromEntries((await catalog.list(false, tx)).map((p) => [p.id, p])),
         email,
       )
+      if (!items && data.voucher) throw new ShopError(400, 'Mã giảm giá chỉ áp dụng cho đơn hàng.')
+      const price = await discount(tx, data.voucher, subtotal, true)
+      const { amount } = price
+      if (data.amount !== amount)
+        throw new ShopError(409, 'Giá đã thay đổi. Vui lòng xem lại trước khi thanh toán.')
       if (method === 'payos' && !settings.enabled())
         throw new ShopError(503, 'Cửa hàng chưa kết nối payOS. Vui lòng quay lại sau.')
       if (method === 'wallet') await tx.lockWallet(email)
@@ -167,6 +188,12 @@ function payments(db, settings, catalog) {
       const now = Date.now()
       const orderId = items ? randomUUID() : null
       if (items) {
+        let cost = 0
+        for (const p of items) {
+          const current = await tx.one('products', { id: p.id })
+          if (current.cost == null) cost = null
+          else if (cost != null) cost += current.cost * p.q
+        }
         await catalog.adjust(tx, items, 'hold', orderId)
         await tx.insert('orders', {
           id: orderId,
@@ -174,6 +201,9 @@ function payments(db, settings, catalog) {
           items: JSON.stringify(items),
           seller: JSON.stringify(await profile(tx)),
           total: amount,
+          cost,
+          voucher: price.voucher,
+          discount: price.discount,
           state: 'Chờ thanh toán',
           created: now,
         })

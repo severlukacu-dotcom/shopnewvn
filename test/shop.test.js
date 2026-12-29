@@ -60,7 +60,7 @@ async function shop(t, gateway = bank(), env = {}) {
   }
   const user = browser()
   await user('auth', { ...customer, register: true })
-  return { db, sql, name, gateway, user, browser, sweep: app.locals.sweep }
+  return { db, sql, name, gateway, user, browser, sweep: app.locals.sweep, url }
 }
 
 test('payOS is disabled without full HTTPS configuration, and the wallet cannot be funded by the client', async (t) => {
@@ -873,4 +873,271 @@ test('changing a customer password requires current credentials and invalidates 
   await second('auth', customer, 401)
   await second('auth', { ...customer, password })
   assert.equal((await second('profile')).email, customer.email)
+})
+
+test('flash prices and voucher limits are enforced at checkout and profit is private', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  const now = Date.now()
+  await save(await item(), {
+    sale_start: now - 1000,
+    sale_end: now + 900000,
+    sale_price: 120000,
+    cost: 50000,
+    source: 'Internal vendor',
+    rights: 'approved',
+    license: 'Personal',
+  })
+  const detail = (await user('shop')).products[0]
+  assert.equal(detail.price, 120000)
+  assert.ok(!JSON.stringify(detail).includes('Internal vendor') && !('cost' in detail))
+  const voucher = {
+    id: 'FIRST',
+    kind: 'percent',
+    amount: 10,
+    starts: now - 1000,
+    ends: now + 900000,
+    minimum: 10000,
+    capacity: 1,
+    enabled: true,
+  }
+  await admin('admin/vouchers', voucher)
+  const checkout = { ...order('payos'), voucher: 'FIRST', amount: 108000 }
+  assert.equal((await user('discount', checkout)).amount, 108000)
+  await user('payments', { ...checkout, amount: 5000 }, 409)
+  const first = await user('payments', checkout)
+  assert.equal(first.code, (await user('payments', checkout)).code)
+  await user('payments', { ...checkout, key: randomUUID() }, 400)
+  await user('payments/' + first.code + '/cancel', {})
+  const next = await user('payments', { ...checkout, key: randomUUID() })
+  await user('payos/webhook', await gateway.event(next.code))
+  await save(await item(), { cost: 70000 })
+  const row = (await admin('admin/dashboard')).orders.find((o) => o.id === next.orderId)
+  assert.equal(row.total - row.cost, 58000)
+  assert.equal(row.discount, 12000)
+  assert.equal((await user('shop')).products[0].sold, 1)
+  assert.equal((await user('orders'))[0].cost, undefined)
+  assert.equal((await db.one('vouchers', { id: 'FIRST' })).used, 1)
+  await save(await item(), { valid_to: Date.now() - 1 })
+  assert.equal((await user('shop')).products[0].locked, true)
+  await user('payments', { ...order('payos'), amount: 120000 }, 409)
+})
+test('buyer-only reviews, per-order warranty and public branding do not expose buyer identity', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const other = browser()
+  await other('auth', { ...customer, email: 'other@example.org', register: true })
+  const p = await user('payments', order('payos'))
+  const vote = { stars: 5, note: 'Great', product: 0 }
+  const issue = { id: p.orderId, issue: 'Check my license' }
+  await user('reviews', vote, 403)
+  await user('warranty', issue, 404)
+  await user('payos/webhook', await gateway.event(p.code))
+  await other('reviews', vote, 403)
+  await user('reviews', vote)
+  await user('reviews', { ...vote, stars: 4 })
+  const reviews = await other('reviews/0')
+  assert.equal(reviews.length, 1)
+  assert.equal(reviews[0].stars, 4)
+  assert.ok(!JSON.stringify(reviews).includes(customer.email))
+  await other('warranty', issue, 404)
+  await user('warranty', issue)
+  await admin('admin/warranty', { id: p.orderId, state: 'working', reply: 'Checking' })
+  assert.equal((await other('member')).cases.length, 0)
+  assert.equal((await user('member')).cases[0].reply, 'Checking')
+  const theme = { title: 'New', color: '#223344', banners: [], zalo: '', messenger: '', warning: 4 }
+  await admin('admin/design', { ...theme, logo: 'data:image/svg+xml;base64,AAAA' }, 400)
+  await admin('admin/design', theme)
+  assert.equal((await other('design')).title, 'New')
+  await user('photo', { photo: 'data:image/webp;base64,AAAA' }, 400)
+})
+test('staff have scoped dashboards and access is revoked on disable or customer lock', async (t) => {
+  const { db, user, browser } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const invitee = { email: 'staff@example.org', password: randomUUID() }
+  const config = { ...invitee, current: customer.password, role: 'support' }
+  await admin('admin/staff', config)
+  const staff = browser()
+  await staff('admin/auth', invitee)
+  const view = await staff('admin/dashboard')
+  assert.equal(view.role, 'support')
+  assert.equal(view.customers.length + view.products.length + view.transactions.length, 0)
+  for (const path of [
+    'admin/products',
+    'admin/payos',
+    'admin/staff',
+    'admin/vouchers',
+    'admin/block',
+    'admin/design',
+  ])
+    await staff(path, {}, 403)
+  await admin('admin/staff', { ...config, role: 'catalog' })
+  await staff('admin/dashboard', null, 401)
+  await staff('admin/auth', invitee)
+  assert.equal((await staff('admin/dashboard')).orders.length, 0)
+  await staff('admin/warranty', {}, 403)
+  await admin('admin/staff', { ...config, role: 'disabled' })
+  await staff('admin/auth', invitee, 403)
+  await admin('admin/block', { email: customer.email, blocked: true })
+  await user('orders', null, 401)
+  await user('auth', customer, 403)
+  await admin('admin/block', { email: customer.email, blocked: false })
+  await user('auth', customer)
+})
+test('device revocation, encrypted TOTP setup and replay prevention', async (t) => {
+  const { db, user, browser } = await shop(t, bank(), { PROMART_CONFIG_KEY: randomUUID() })
+  const { admin } = await manage(browser, db)
+  const second = browser()
+  await second('auth', customer)
+  const sessions = (await user('member')).sessions
+  assert.equal(sessions.length, 2)
+  await user('member/revoke', { id: sessions.find((s) => !s.current).id })
+  await second('profile', null, 401)
+  const setup = await admin('admin/factor', { action: 'prepare', password: customer.password })
+  const { TOTP } = require('otpauth')
+  const factor = new TOTP({ secret: setup.secret })
+  const token = factor.generate()
+  await admin('admin/factor', { action: 'enable', password: customer.password, token })
+  assert.ok(!(await db.one('admins', { email: customer.email })).factor.includes(setup.secret))
+  await admin('admin/dashboard', null, 401)
+  await admin('admin/auth', customer, 403)
+  await admin('admin/auth', { ...customer, factor: token }, 403)
+  await admin('admin/auth', { ...customer, factor: factor.generate({ timestamp: Date.now() + 30000 }) })
+  assert.equal((await admin('admin/dashboard')).mfa, true)
+})
+test('OTP is single use, resets sessions and receipts are queued once only for verified accounts', async (t) => {
+  const { user, db, gateway } = await shop(t, bank(), {
+    RESEND_API_KEY: 'test',
+    MAIL_FROM: 'no-reply@example.org',
+  })
+  const old = global.fetch
+  const messages = []
+  t.after(() => {
+    global.fetch = old
+  })
+  global.fetch = async (url, opts) => {
+    if (String(url) !== 'https://api.resend.com/emails') return old(url, opts)
+    messages.push(JSON.parse(opts.body))
+    return Response.json({ ok: true })
+  }
+  await user('otp/request', { purpose: 'verify' })
+  const otp = messages[0].text.match(/\d{6}/)[0]
+  await user('otp/confirm', { purpose: 'verify', otp })
+  await user('otp/confirm', { purpose: 'verify', otp }, 400)
+  const p = await user('payments', order('payos'))
+  const event = await gateway.event(p.code)
+  await user('payos/webhook', event)
+  await user('payos/webhook', event)
+  assert.equal((await db.rows('outbox')).length, 1)
+  const reset = { purpose: 'reset', email: customer.email }
+  await user('otp/request', reset)
+  const next = messages[1].text.match(/\d{6}/)[0]
+  const password = randomUUID()
+  await user('otp/confirm', { ...reset, otp: next, password })
+  await user('member', null, 401)
+  await user('auth', customer, 401)
+  await user('auth', { email: customer.email, password })
+})
+test('Google requires consent, state and PKCE and cannot start with missing keys', async (t) => {
+  const { browser } = await shop(t, bank(), {
+    GOOGLE_CLIENT_ID: 'demo',
+    GOOGLE_CLIENT_SECRET: 'test-key',
+    APP_URL: 'https://shop.example',
+  })
+  const guest = browser()
+  await guest('google/start', {}, 400)
+  const url = new URL((await guest('google/start', { terms })).url)
+  assert.equal(url.hostname, 'accounts.google.com')
+  assert.equal(url.searchParams.get('redirect_uri'), 'https://shop.example/api/google/callback')
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256')
+  assert.ok(url.searchParams.get('state') && url.searchParams.get('code_challenge'))
+  const other = await shop(t)
+  await other.user('google/start', { terms }, 503)
+})
+if (process.env.TEST_MONGO_URI)
+  test('encrypted Mongo backup restores to a fresh staging database without sessions', async (t) => {
+    const { name, db } = await shop(t)
+    const { MongoClient } = require('mongodb')
+    const client = await MongoClient.connect(process.env.TEST_MONGO_URI)
+    const target = 'promart_restore_' + randomUUID().replaceAll('-', '')
+    t.after(async () => {
+      await client.db(target).dropDatabase()
+      await client.close()
+    })
+    const backup = require('../backup')({
+      MONGODB_URI: process.env.TEST_MONGO_URI,
+      MONGODB_DB: name,
+      BACKUP_KEY: randomUUID(),
+    })
+    await db.insert('design', { id: 1, banners: '[]', title: 'demo' })
+    await backup.run()
+    assert.ok(backup.status().last)
+    assert.equal(backup.status().error, false)
+    await backup.restore(target)
+    assert.equal((await client.db(target).collection('users').findOne()).email, customer.email)
+    assert.equal(await client.db(target).collection('sessions').countDocuments(), 0)
+    await assert.rejects(() => backup.restore(target))
+  })
+
+test('Google callback validates the browser, binds a verified identity once and rejects replay', async (t) => {
+  const { url } = await shop(t, bank(), {
+    GOOGLE_CLIENT_ID: 'test',
+    GOOGLE_CLIENT_SECRET: 'test-secret',
+    APP_URL: 'https://shop.example',
+  })
+  const oauth = require('google-auth-library').OAuth2Client.prototype
+  t.mock.method(oauth, 'getToken', async ({ code, codeVerifier }) => {
+    assert.equal(code, 'test')
+    assert.ok(codeVerifier)
+    return { tokens: { id_token: 'mock' } }
+  })
+  t.mock.method(oauth, 'verifyIdToken', async ({ audience }) => {
+    assert.equal(audience, 'test')
+    return { getPayload: () => ({ email_verified: true, email: 'demo@gmail.com', sub: 'example-sub' }) }
+  })
+  const flow = await fetch(url + 'google/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ terms }),
+  })
+  const cookie = flow.headers.get('set-cookie').split(';')[0]
+  const state = new URL((await flow.json()).url).searchParams.get('state')
+  const callback = url + 'google/callback?code=test&state=' + state
+  const options = { redirect: 'manual', headers: { cookie } }
+  assert.equal(
+    (await fetch(callback, { redirect: 'manual' })).headers.get('location'),
+    '/tai-khoan?google=error',
+  )
+  const success = await fetch(callback, options)
+  assert.equal(success.headers.get('location'), '/tai-khoan')
+  const sid = success.headers
+    .getSetCookie()
+    .find((s) => s.startsWith('sid='))
+    .split(';')[0]
+  const profile = await fetch(url + 'profile', { headers: { cookie: sid } })
+  assert.equal((await profile.json()).email, 'demo@gmail.com')
+  assert.equal((await fetch(callback, options)).headers.get('location'), '/tai-khoan?google=error')
+})
+test('duration variants use separate inventory, reject duplicate durations and keep original product unchanged', async (t) => {
+  const { browser, db, user } = await shop(t)
+  const { admin, item } = await manage(browser, db)
+  const original = await item()
+  const variant = {
+    ...original,
+    family: 0,
+    months: 3,
+    price: 210000,
+    stock: 2,
+    rights: 'approved',
+    source: 'Sample',
+    license: 'Demo',
+  }
+  const { id } = await admin('admin/products', variant, 201)
+  await admin('admin/products', variant, 400)
+  const p = await user('payments', { ...order('payos'), amount: 210000, cart: { [id]: 1 } })
+  assert.equal((await item(id)).stock, 1)
+  assert.equal((await item()).stock, original.stock)
+  assert.equal((await user('orders'))[0].items[0].months, 3)
+  await user('payments/' + p.code + '/cancel', {})
+  assert.equal((await item(id)).stock, 2)
 })

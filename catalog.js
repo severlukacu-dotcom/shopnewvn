@@ -58,7 +58,47 @@ function fields(body) {
     typeof body.locked !== 'boolean'
   )
     throw new ShopError(400, 'Nhập số lượng nguyên từ 0 đến 1.000.000 và chọn trạng thái khóa.')
+  const source = body.source ?? '',
+    rights = body.rights ?? 'legacy'
+  const {
+    cost = null,
+    valid_to = null,
+    family = null,
+    sale_price = null,
+    sale_start = null,
+    sale_end = null,
+  } = body
+  if (
+    (cost !== null && (!Number.isInteger(cost) || cost < 0 || cost > 100000000)) ||
+    typeof source !== 'string' ||
+    source.length > 400 ||
+    !['legacy', 'pending', 'approved', 'blocked'].includes(rights) ||
+    (rights === 'approved' && (!source.trim() || !license.trim())) ||
+    (valid_to !== null && (!Number.isSafeInteger(valid_to) || valid_to < 0 || valid_to > 8640000000000000)) ||
+    (family !== null && (!Number.isSafeInteger(family) || family < 0))
+  )
+    throw new ShopError(400, 'Kiểm tra giá vốn, nguồn cấp và điều kiện phân phối.')
+  if (
+    sale_price != null &&
+    (!Number.isInteger(sale_price) ||
+      sale_price < 2000 ||
+      sale_price >= price ||
+      !Number.isSafeInteger(sale_start) ||
+      !Number.isSafeInteger(sale_end) ||
+      sale_end <= sale_start ||
+      sale_end > 8640000000000000 ||
+      sale_start < 0)
+  )
+    throw new ShopError(400, 'Giá Flash Sale cần thấp hơn giá bán và có thời gian bắt đầu, kết thúc hợp lệ.')
   return {
+    cost,
+    source: source.trim(),
+    rights,
+    valid_to,
+    family,
+    sale_price,
+    sale_start: sale_price ? sale_start : null,
+    sale_end: sale_price ? sale_end : null,
     name,
     logo,
     price,
@@ -86,19 +126,68 @@ async function catalog(db, fulfillment, initialStock) {
         ...fields({ ...p, active: true, stock: initialStock, locked: false }),
       })
   })
+  async function checkFamily(tx, values, id) {
+    if (values.family === null) return
+    const root = await tx.one('products', { id: values.family })
+    if (
+      !root ||
+      root.family != null ||
+      root.id === id ||
+      root.months === values.months ||
+      (await tx.rows('products', { family: root.id })).some((p) => p.id !== id && p.months === values.months)
+    )
+      throw new ShopError(400, 'Chọn sản phẩm gốc và thời hạn chưa có trong nhóm.')
+  }
   async function list(admin = false, tx = db) {
     const items = await tx.rows('products', admin ? {} : { active: 1 })
+    const now = Date.now()
     return items
       .sort((a, b) => a.id - b.id)
-      .map(({ description, active, locked, version, reserved, ...p }) => ({
-        ...p,
-        delivery: p.delivery || 'manual',
-        license: p.license || '',
-        lead: p.lead || '',
-        desc: description,
-        locked: !!locked,
-        ...(admin ? { active: !!active, version, reserved } : {}),
-      }))
+      .map(
+        ({
+          description,
+          active,
+          locked,
+          version,
+          reserved,
+          cost,
+          source,
+          rights,
+          valid_to,
+          sale_price,
+          sale_start,
+          sale_end,
+          ...p
+        }) => {
+          const blocked = ['blocked', 'pending'].includes(rights) || (valid_to != null && valid_to <= now)
+          const sale = sale_price && sale_start <= now && now < sale_end
+          return {
+            ...p,
+            delivery: p.delivery || 'manual',
+            license: p.license || '',
+            lead: p.lead || '',
+            desc: description,
+            locked: !!locked || (!admin && blocked),
+            ...(admin
+              ? {
+                  cost,
+                  source: source || '',
+                  rights: rights || 'legacy',
+                  valid_to,
+                  sale_price,
+                  sale_start,
+                  sale_end,
+                  blocked,
+                }
+              : {
+                  ...(sale ? { price: sale_price, old: p.price, saleEnd: sale_end } : {}),
+                  ...(sale_price && sale_start > now ? { saleStart: sale_start } : {}),
+                  approved: rights === 'approved' && !blocked,
+                }),
+            ...(admin ? { active: !!active, version, reserved } : {}),
+          }
+        },
+      )
   }
   // Available stock excludes units held by pending bank orders. Admin edits only the available count.
   async function adjust(tx, items, action, orderId) {
@@ -107,7 +196,13 @@ async function catalog(db, fulfillment, initialStock) {
       if (!product) throw new ShopError(409, 'Sản phẩm không còn tồn tại.')
       let { stock, reserved, version } = product
       if (action === 'hold') {
-        if (!product.active || product.locked) throw new ShopError(409, product.name + ' đang tạm ngừng bán.')
+        if (
+          !product.active ||
+          product.locked ||
+          ['pending', 'blocked'].includes(product.rights) ||
+          (product.valid_to != null && product.valid_to <= Date.now())
+        )
+          throw new ShopError(409, product.name + ' đang tạm ngừng bán.')
         if (stock < q) throw new ShopError(409, product.name + ' chỉ còn ' + stock + ' sản phẩm.')
         stock -= q
         reserved += q
@@ -124,9 +219,12 @@ async function catalog(db, fulfillment, initialStock) {
   function install(app) {
     app.post('/api/admin/products', async (req, res) => {
       const values = fields(req.body)
+      if (req.role === 'catalog') values.rights = 'pending'
+      if (req.body.rights === 'legacy') values.rights = 'pending'
       try {
         const id = await db.transaction(async (tx) => {
           const next = (await tx.rows('products')).reduce((n, p) => Math.max(n, p.id + 1), 0)
+          await checkFamily(tx, values, next)
           const stock =
             values.delivery === 'auto'
               ? await fulfillment.importUnits(tx, next, req.body.units)
@@ -150,11 +248,31 @@ async function catalog(db, fulfillment, initialStock) {
         if (!current) return 0
         const previous = current.delivery || 'manual'
         const values = fields({
+          ...current,
           delivery: previous,
           license: current.license || '',
           lead: current.lead || '',
           ...req.body,
         })
+        if (
+          req.role === 'catalog' &&
+          (values.rights !== (current.rights || 'legacy') ||
+            values.source !== (current.source || '') ||
+            values.valid_to !== (current.valid_to ?? null) ||
+            values.license !== (current.license || '') ||
+            values.months !== current.months ||
+            values.name !== current.name)
+        )
+          values.rights = 'pending'
+        if (current.rights && current.rights !== 'legacy' && values.rights === 'legacy')
+          throw new ShopError(400, 'Cần xác minh quyền phân phối.')
+        await checkFamily(tx, values, id)
+        if (
+          (await tx.rows('products', { family: id })).some(
+            (p) => values.family != null || p.months === values.months,
+          )
+        )
+          throw new ShopError(400, 'Kiểm tra thời hạn các biến thể của sản phẩm.')
         if (current.reserved && previous !== values.delivery)
           throw new ShopError(409, 'Sản phẩm đang được giữ cho đơn chờ thanh toán. Chưa thể đổi cách giao.')
         const stock =

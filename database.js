@@ -4,6 +4,14 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
   const db = new DatabaseSync(path)
   db.exec(`
     PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS vouchers(id TEXT PRIMARY KEY, kind TEXT, amount INTEGER, minimum INTEGER, capacity INTEGER, used INTEGER, starts INTEGER, ends INTEGER, enabled INTEGER);
+    CREATE TABLE IF NOT EXISTS reviews(id TEXT PRIMARY KEY, product INTEGER, email TEXT, stars INTEGER, note TEXT, created INTEGER);
+    CREATE TABLE IF NOT EXISTS design(id INTEGER PRIMARY KEY, title TEXT, logo TEXT, color TEXT, zalo TEXT, messenger TEXT, banners TEXT, warning INTEGER);
+    CREATE TABLE IF NOT EXISTS warranties(id TEXT PRIMARY KEY, email TEXT, issue TEXT, reply TEXT, state TEXT, created INTEGER, updated INTEGER);
+    CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY, actor TEXT, action TEXT, created INTEGER);
+    CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, email TEXT, message TEXT, created INTEGER);
+    CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY, email TEXT, subject TEXT, body TEXT, attempts INTEGER, due INTEGER);
+    CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY, secret TEXT, expires INTEGER, attempts INTEGER);
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY, salt TEXT, hash TEXT);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,email TEXT,expires INTEGER);
@@ -83,6 +91,35 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
   )
     db.exec("ALTER TABLE products ADD COLUMN delivery TEXT NOT NULL DEFAULT 'manual'")
   for (const [table, column, type] of [
+    ['users', 'blocked', 'INTEGER'],
+    ['users', 'photo', 'TEXT'],
+    ['users', 'verified', 'INTEGER'],
+    ['users', 'google_id', 'TEXT'],
+    ['users', 'device', 'TEXT'],
+    ['users', 'seen', 'INTEGER'],
+    ['admins', 'role', 'TEXT'],
+    ['admins', 'disabled', 'INTEGER'],
+    ['admins', 'factor', 'TEXT'],
+    ['admins', 'factor_binding', 'TEXT'],
+    ['admins', 'last_step', 'INTEGER'],
+    ['admins', 'device', 'TEXT'],
+    ['admins', 'seen', 'INTEGER'],
+    ['sessions', 'device', 'TEXT'],
+    ['sessions', 'created', 'INTEGER'],
+    ['admin_sessions', 'device', 'TEXT'],
+    ['admin_sessions', 'created', 'INTEGER'],
+    ['products', 'cost', 'INTEGER'],
+    ['products', 'source', 'TEXT'],
+    ['products', 'rights', 'TEXT'],
+    ['products', 'valid_to', 'INTEGER'],
+    ['products', 'sale_price', 'INTEGER'],
+    ['products', 'sale_start', 'INTEGER'],
+    ['products', 'sale_end', 'INTEGER'],
+    ['products', 'family', 'INTEGER'],
+    ['orders', 'cost', 'INTEGER'],
+    ['orders', 'discount', 'INTEGER'],
+    ['orders', 'voucher', 'TEXT'],
+    ['orders', 'completed', 'INTEGER'],
     ['products', 'license', 'TEXT'],
     ['products', 'lead', 'TEXT'],
     ['orders', 'seller', 'TEXT'],
@@ -158,6 +195,10 @@ function sqliteStore(db) {
     },
     cleanSessions(table) {
       db.prepare('DELETE FROM ' + table + ' WHERE expires<=?').run(Date.now())
+    },
+    soldItems(email) {
+      const query = "SELECT o.items FROM orders o JOIN payments p ON p.order_id=o.id WHERE p.status='paid'"
+      return email ? db.prepare(query + ' AND o.email=?').all(email) : db.prepare(query).all()
     },
     balance(email) {
       return db.prepare('SELECT COALESCE(SUM(delta),0) AS total FROM wallet_entries WHERE email=?').get(email)

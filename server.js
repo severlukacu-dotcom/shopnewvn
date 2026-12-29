@@ -1,3 +1,5 @@
+const commerce = require('./commerce')
+const { identity, audit } = require('./identity')
 const storefront = require('./storefront')
 const policy = require('./policy')
 const express = require('express')
@@ -50,6 +52,8 @@ async function createApp(db, gateway, env = process.env) {
   app.use('/fonts', express.static(__dirname + '/node_modules/@fontsource/be-vietnam-pro'))
   app.get('/lucide.js', (req, res) => res.sendFile(__dirname + '/node_modules/lucide/dist/umd/lucide.min.js'))
   // Allow admin batches and multi-item checkouts with per-product license conditions.
+  app.use('/api/admin/design', express.json({ limit: '8mb' }))
+  app.use('/api/photo', express.json({ limit: '2mb' }))
   app.use(['/api/admin/products', '/api/payments'], express.json({ limit: '256kb' }))
   app.use('/api', express.json({ limit: '16kb' }), (req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -61,7 +65,12 @@ async function createApp(db, gateway, env = process.env) {
     }
     next()
   })
-  installAuth(app, db, env.NODE_ENV === 'production' || !!gateway)
+  const secure = env.NODE_ENV === 'production' || !!gateway
+  const access = identity(db, env, secure)
+  config.receipt = access.receipt
+  installAuth(app, db, secure, access)
+  access.installPublic(app)
+  commerce.installPublic(app, db, products)
   app.use('/api', async (req, res, next) => {
     if (
       ['/shop', '/admin/dashboard', '/payments', '/payos/webhook'].includes(req.path) ||
@@ -74,7 +83,11 @@ async function createApp(db, gateway, env = process.env) {
   pay.install(app)
   storefront.installPublic(app, db)
 
-  app.locals.sweep = pay.sweep
+  const backup = require('./backup')(env)
+  app.locals.sweep = async () => {
+    await Promise.all([pay.sweep(), access.flush(), backup.run()])
+  }
+  app.locals.backup = backup
   const newest = (a, b) => b.created - a.created
   async function transactions(filter = {}) {
     return (await db.rows('payments', filter))
@@ -96,9 +109,11 @@ async function createApp(db, gateway, env = process.env) {
     const chats = await storefront.conversations(db, filter)
     const byOrder = new Map(txs.map((p) => [p.orderId, p]))
     return (await db.rows('orders', filter)).sort(newest).map((o) => {
-      const { code, method, status, terms, accepted } = byOrder.get(o.id) || {}
+      const { code, method, status, terms, accepted, paidAt } = byOrder.get(o.id) || {}
       return {
         ...o,
+        paidAt,
+        ...(filter.email ? { cost: undefined } : {}),
         seller: o.seller ? JSON.parse(o.seller) : null,
         items: JSON.parse(o.items),
         code,
@@ -114,7 +129,9 @@ async function createApp(db, gateway, env = process.env) {
     const [items, balance] = await Promise.all([products.list(), req.email ? db.balance(req.email) : 0])
     res.json({
       terms: policy.version,
-      products: items,
+      products: await commerce.catalogStats(db, items),
+      connections: access.ready,
+      serverTime: Date.now(),
       demo: config.demo,
       email: req.email,
       balance,
@@ -143,33 +160,78 @@ async function createApp(db, gateway, env = process.env) {
   })
   app.use('/api/admin', (req, res, next) => {
     if (!req.admin) throw new ShopError(401, 'Vui lòng đăng nhập quản trị.')
+    const common = ['/dashboard', '/factor'].includes(req.path)
+    const staffOk =
+      req.role === 'catalog'
+        ? /^\/products(?:\/\d+)?$/.test(req.path)
+        : req.role === 'support' &&
+          (/^\/orders\/[a-z0-9-]+\/(support|complete)$/.test(req.path) || req.path === '/warranty')
+    if (req.role !== 'owner' && !common && !staffOk)
+      throw new ShopError(403, 'Vai trò hiện tại không cho phép thao tác này.')
+    if (req.method === 'POST') {
+      const label =
+        req.path.slice(0, 110) +
+        (typeof req.body?.email === 'string' ? ' · ' + req.body.email.slice(0, 254) : '')
+      res.on('finish', () =>
+        audit(db, req.admin, label + ' · ' + res.statusCode).catch(() =>
+          console.warn('Không lưu được nhật ký.'),
+        ),
+      )
+    }
     next()
   })
+  access.installAdmin(app)
+  commerce.installAdmin(app, db)
   storefront.installAdmin(app, db)
   products.install(app)
   config.install(app)
   app.get('/api/admin/dashboard', async (req, res) => {
+    const owner = req.role === 'owner'
     const [txs, users, entries, items] = await Promise.all([
-      transactions(),
-      db.rows('users'),
-      db.rows('wallet_entries'),
-      products.list(true),
+      req.role === 'catalog' ? [] : transactions(),
+      owner ? db.rows('users') : [],
+      owner ? db.rows('wallet_entries') : [],
+      req.role === 'support' ? [] : products.list(true),
     ])
     const balances = new Map()
     for (const entry of entries) balances.set(entry.email, (balances.get(entry.email) || 0) + entry.delta)
     const customers = users
-      .map(({ email }) => ({ email, balance: balances.get(email) || 0 }))
+      .map(({ email, blocked, verified, display_name }) => ({
+        email,
+        blocked: !!blocked,
+        verified: !!verified,
+        name: display_name,
+        balance: balances.get(email) || 0,
+      }))
       .sort((a, b) => a.email.localeCompare(b.email))
+    const allOrders = req.role === 'catalog' ? [] : await orders({}, txs)
+    if (!owner) for (const o of allOrders) delete o.cost
+    const [vouchers, staff, log, cases, theme] = await Promise.all([
+      owner ? db.rows('vouchers') : [],
+      owner ? db.rows('admins') : [],
+      owner ? db.rows('audit') : [],
+      req.role !== 'catalog' ? db.rows('warranties') : [],
+      commerce.design(db),
+    ])
     res.json({
       email: req.admin,
+      role: req.role,
+      mfa: req.mfa,
+      connections: access.ready,
+      backup: backup.status(),
+      cases,
+      design: theme,
+      vouchers,
+      staff: staff.filter((a) => a.role).map(({ email, role, factor }) => ({ email, role, mfa: !!factor })),
+      log: log.sort(newest).slice(0, 150),
       storefront: await storefront.profile(db),
       payos: config.enabled(),
-      settings: config.info(),
+      settings: owner ? config.info() : {},
       products: items,
       logos: products.logos,
       categories: products.categories,
-      orders: await orders({}, txs),
-      transactions: txs,
+      orders: allOrders,
+      transactions: owner ? txs : [],
       customers,
     })
   })
@@ -177,7 +239,7 @@ async function createApp(db, gateway, env = process.env) {
     const id = req.params.id
     const ok = await db.transaction(async (tx) => {
       if (!(await tx.one('payments', { order_id: id, status: 'paid' }))) return false
-      return tx.update('orders', { id, state: 'Đã thanh toán' }, { state: 'Hoàn tất' })
+      return tx.update('orders', { id, state: 'Đã thanh toán' }, { state: 'Hoàn tất', completed: Date.now() })
     })
     if (!ok) throw new ShopError(409, 'Chỉ có thể hoàn tất đơn đã thanh toán và chưa giao.')
     res.json({})
