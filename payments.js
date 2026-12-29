@@ -4,15 +4,24 @@ const QRCode = require('qrcode')
 const { ShopError } = require('./database')
 const { customer, limit } = require('./auth')
 
+const keyNames = ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY']
+
+function paymentKeys(env) {
+  const keys = {}
+  for (const name of keyNames) {
+    const value = env[name]?.trim()
+    if (value && value !== 'UNSET') keys[name] = value
+  }
+  return keys
+}
+const validKey = (value) => typeof value === 'string' && /^[!-~]{8,512}$/.test(value)
+
 function payosConfig(env) {
   if (env.PROMART_DEMO === 'true') return null
-  const {
-    APP_URL = env.RENDER_EXTERNAL_URL,
-    PAYOS_CLIENT_ID: clientId,
-    PAYOS_API_KEY: apiKey,
-    PAYOS_CHECKSUM_KEY: checksumKey,
-  } = env
-  if (![APP_URL, clientId, apiKey, checksumKey].every((value) => value?.trim())) return null
+  const APP_URL = env.APP_URL || env.RENDER_EXTERNAL_URL
+  const keys = paymentKeys(env)
+  if (!APP_URL || !keyNames.every((name) => validKey(keys[name]))) return null
+  const { PAYOS_CLIENT_ID: clientId, PAYOS_API_KEY: apiKey, PAYOS_CHECKSUM_KEY: checksumKey } = keys
   if (
     !URL.canParse(APP_URL) ||
     new URL(APP_URL).protocol !== 'https:' ||
@@ -331,4 +340,4 @@ function payments(db, settings, catalog) {
   return { install, reconcile, find, sweep }
 }
 
-module.exports = { payments, payosConfig }
+module.exports = { payments, payosConfig, paymentKeys, keyNames, validKey }

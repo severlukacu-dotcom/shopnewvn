@@ -1,11 +1,10 @@
 const crypto = require('node:crypto')
 const { promisify } = require('node:util')
-const { payosConfig } = require('./payments')
+const { payosConfig, paymentKeys, keyNames, validKey } = require('./payments')
 const { ShopError } = require('./database')
 const { limit } = require('./auth')
 const confirmWebhook = require('./payos-confirm')
 const derive = promisify(crypto.scrypt)
-const keyNames = ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY']
 
 // Configuration is write-only over HTTP. Store the encryption key outside the database.
 async function settings(db, initial, env) {
@@ -15,8 +14,14 @@ async function settings(db, initial, env) {
       ? crypto.createHash('sha256').update(env.PROMART_CONFIG_KEY).digest()
       : null
   let config = { APP_URL: env.APP_URL || env.RENDER_EXTERNAL_URL || '', enabled: !!initial }
-  for (const k of keyNames) config[k] = env[k] || ''
-  let gateway = initial
+  // A channel's three credentials must come from the same source. Never persist
+  // environment secrets when an admin toggles payments or changes the public URL.
+  const keys = paymentKeys(env)
+  const fromEnv = Object.keys(keys).length > 0
+  const missing = fromEnv ? keyNames.filter((name) => !validKey(keys[name])) : []
+  const buildGateway = (saved) => payosConfig(fromEnv ? { APP_URL: saved.APP_URL, ...keys } : saved)
+  let gateway = fromEnv ? buildGateway(config) : initial
+  if (fromEnv && gateway) config.enabled = true
   let updated
   async function refresh() {
     const saved = await db.one('payos_settings', { id: 1 })
@@ -26,7 +31,7 @@ async function settings(db, initial, env) {
     const decipher = crypto.createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12))
     decipher.setAuthTag(bytes.subarray(12, 28))
     config = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString())
-    gateway = payosConfig(config)
+    gateway = buildGateway(config)
     updated = saved.updated
   }
   await refresh()
@@ -39,7 +44,9 @@ async function settings(db, initial, env) {
       writable: !!key,
       origin: config.APP_URL,
       enabled: enabled(),
-      hasKeys: keyNames.every((k) => !!config[k]),
+      fromEnv,
+      missing,
+      hasKeys: fromEnv ? missing.length === 0 : keyNames.every((k) => validKey(config[k])),
       updated,
       webhook: config.APP_URL ? config.APP_URL.replace(/\/$/, '') + '/api/payos/webhook' : null,
     }
@@ -75,15 +82,23 @@ async function settings(db, initial, env) {
       if (turnOn && /(^|\.)chatgpt\.site$/.test(new URL(origin).hostname))
         throw new ShopError(400, 'Địa chỉ xem thử riêng không nhận được webhook. Cần tên miền công khai.')
       const candidate = { APP_URL: new URL(origin).origin, enabled: turnOn }
-      for (const k of keyNames) {
-        const value = req.body[k] || config[k]
-        if (typeof value !== 'string' || !/^[!-~]{8,512}$/.test(value))
-          throw new ShopError(400, 'Cần nhập đủ ba khóa payOS hợp lệ, không có khoảng trắng.')
-        candidate[k] = value
+      if (fromEnv) {
+        if (missing.length) throw new ShopError(409, 'Cần nhập đủ ba biến payOS trên máy chủ.')
+        if (keyNames.some((k) => req.body[k]))
+          throw new ShopError(409, 'Khóa payOS đang được quản lý bằng biến môi trường.')
+        // Preserve any pre-existing admin configuration for an explicit switch back.
+        for (const k of keyNames) if (config[k]) candidate[k] = config[k]
+      } else {
+        for (const k of keyNames) {
+          const value = req.body[k] || config[k]
+          if (!validKey(value))
+            throw new ShopError(400, 'Cần nhập đủ ba khóa payOS hợp lệ, không có khoảng trắng.')
+          candidate[k] = value
+        }
       }
       const changed = keyNames.some((k) => candidate[k] !== config[k]) || candidate.APP_URL !== config.APP_URL
       const before = updated
-      const nextGateway = payosConfig(candidate)
+      const nextGateway = buildGateway(candidate)
       if (!nextGateway) throw new ShopError(400, 'Cấu hình chưa hợp lệ.')
       const iv = crypto.randomBytes(12)
       const cipher = crypto.createCipheriv('aes-256-gcm', key, iv)

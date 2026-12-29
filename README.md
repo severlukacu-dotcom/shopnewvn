@@ -54,8 +54,10 @@ Tài khoản mua hàng không có quyền quản trị, kể cả khi dùng cùn
 Chỉ thực hiện phần này khi đã chuẩn bị môi trường bán hàng thật có sao lưu và tắt chế độ thử. Thay mọi mật khẩu từng bị lộ và kiểm tra quyền truy cập Atlas trước khi mở bán.
 
 1. Chuẩn bị kênh thanh toán trong [payOS](https://my.payos.vn/) và một tên miền HTTPS công khai trỏ đến ứng dụng. Bản xem trước chỉ cho chủ sở hữu sẽ chặn webhook từ payOS.
-2. Để nhập khóa từ trang quản trị, đặt `PROMART_CONFIG_KEY` thành chuỗi ngẫu nhiên riêng tối thiểu 32 ký tự trên máy chủ và khởi động lại. Lưu bản sao an toàn của khóa này, tách khỏi tệp dữ liệu. Trong **Cấu hình API**, nhập địa chỉ HTTPS, ba khóa payOS và mật khẩu quản trị. Để trống trường khóa đã lưu nếu muốn giữ nguyên. Máy chủ mã hóa cấu hình bằng AES-256-GCM và không gửi lại khóa cho trình duyệt. Cấu hình đã lưu được ưu tiên hơn biến môi trường. Cần giữ nguyên `PROMART_CONFIG_KEY` để đọc được cấu hình sau khi khởi động lại.
-3. Nếu không dùng biểu mẫu, có thể cấu hình qua các biến môi trường hoặc tệp `.env` riêng.
+2. Để nhập khóa từ trang quản trị, đặt `PROMART_CONFIG_KEY` thành chuỗi ngẫu nhiên riêng tối thiểu 32 ký tự trên máy chủ và khởi động lại. Lưu bản sao an toàn của khóa này, tách khỏi tệp dữ liệu. Trong **Cấu hình API**, nhập địa chỉ HTTPS, ba khóa payOS và mật khẩu quản trị. Để trống trường khóa đã lưu nếu muốn giữ nguyên. Máy chủ mã hóa cấu hình bằng AES-256-GCM và không gửi lại khóa cho trình duyệt. Cần giữ nguyên `PROMART_CONFIG_KEY` để đọc được cấu hình sau khi khởi động lại.
+3. Trên Render, mở **Environment → Edit**, nhập đồng thời `PAYOS_CLIENT_ID`, `PAYOS_API_KEY` và `PAYOS_CHECKSUM_KEY` của cùng một kênh. Chọn **Save and deploy**. Ứng dụng dùng tên miền HTTPS của Render nếu chưa đặt `APP_URL`. Hoàn tất các giao dịch chờ trước khi đổi kênh.
+
+Khi một trong ba biến có giá trị khác `UNSET` hoặc chuỗi rỗng, cửa hàng chỉ dùng bộ khóa từ môi trường. Nếu bộ khóa chưa đủ, ứng dụng tạm ngừng tạo thanh toán. Khi cả ba đều là `UNSET` hoặc trống, cấu hình trong trang quản trị được dùng lại. Công tắc nhận tiền đã lưu trong trang quản trị vẫn có hiệu lực. Nếu chưa từng lưu cấu hình, ứng dụng bật nhận tiền khi có đủ ba giá trị hợp lệ về định dạng. Luôn xác nhận webhook và kiểm tra đúng kênh trước khi nhận tiền của khách.
 
 | Biến | Giá trị |
 | --- | --- |

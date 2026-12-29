@@ -49,7 +49,7 @@ async function dashboard() {
   root.innerHTML = `
     <div class="row page-heading"><div><h2>Tổng quan cửa hàng</h2><small>${escapeText(data.email)}</small></div><button class="outline" id="refresh">${icon('refresh-cw')} Làm mới</button></div>
     <div class="metrics">${metrics.map(([name, n, i]) => `<div>${icon(i)}<span>${name}</span><b>${n}</b></div>`).join('')}</div>
-    <div class="gateway">${icon('landmark')}<div><b>${escapeText(data.settings.storage)} · payOS · ${data.settings.demo ? 'Bản thử miễn phí' : data.payos ? 'Đang bật' : data.settings.hasKeys ? 'Đang tắt' : 'Chưa cấu hình'}</b>
+    <div class="gateway">${icon('landmark')}<div><b>${escapeText(data.settings.storage)} · payOS · ${data.settings.demo ? 'Bản thử miễn phí' : data.settings.missing?.length ? 'Thiếu khóa trên máy chủ' : data.payos ? 'Đang bật' : data.settings.hasKeys ? 'Đang tắt' : 'Chưa cấu hình'}</b>
     <small>${data.settings.demo ? 'Không nhận tiền thật. Các thay đổi có thể mất khi máy chủ khởi động lại.' : data.settings.webhook ? 'Webhook · ' + escapeText(data.settings.webhook) : 'Thiết lập kênh chuyển khoản và nạp ví.'}</small></div>
     <button class="outline" id="config">${icon('settings-2')} Cấu hình API</button></div>
     <div class="panel">
@@ -273,6 +273,15 @@ function editProduct(p) {
 }
 function editGateway() {
   const s = data.settings
+  const hint = s.demo
+    ? 'Bản thử công khai không nhận thanh toán. Chỉ nhập khóa giả để thử giao diện.'
+    : s.missing?.length
+      ? 'Kiểm tra các biến sau trong Environment trên Render và triển khai lại. ' + s.missing.join(', ')
+      : s.fromEnv
+        ? 'Ba khóa payOS do máy chủ quản lý. Để đổi khóa trên Render, mở Environment và cập nhật cả ba biến của cùng kênh.'
+        : s.writable
+          ? 'Nhập khóa tại đây hoặc trong Environment trên Render. Bộ ba khóa trên Render được ưu tiên.'
+          : 'Cần đặt PROMART_CONFIG_KEY trên máy chủ để lưu cấu hình.'
   const key = (
     name,
     title,
@@ -281,11 +290,11 @@ function editGateway() {
   edit(
     'Cấu hình API payOS',
     `
-    <div class="hint">${s.demo ? 'Bản thử công khai không nhận thanh toán. Chỉ nhập khóa giả để thử giao diện.' : s.writable ? 'Khóa được mã hóa trên máy chủ. Sau khi lưu, bạn không thể xem lại các giá trị này.' : 'Cần đặt PROMART_CONFIG_KEY trên máy chủ để lưu cấu hình.'}</div>
+    <div class="hint">${escapeText(hint)}</div>
     <label>Địa chỉ website<input type="url" name="origin" value="${escapeText(s.origin || location.origin)}" required placeholder="https://shop.example.com"></label>
-    ${key('PAYOS_CLIENT_ID', 'Client ID')}${key('PAYOS_API_KEY', 'API Key')}${key('PAYOS_CHECKSUM_KEY', 'Checksum Key')}
-    <label class="switch"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''} ${s.demo ? 'disabled' : ''}>Nhận chuyển khoản và nạp ví</label>
-    ${s.webhook ? `<small class="break">Webhook đã lưu · ${escapeText(s.webhook)}</small>` : ''}
+    ${s.fromEnv ? '' : key('PAYOS_CLIENT_ID', 'Client ID') + key('PAYOS_API_KEY', 'API Key') + key('PAYOS_CHECKSUM_KEY', 'Checksum Key')}
+    <label class="switch"><input type="checkbox" name="enabled" ${s.enabled ? 'checked' : ''} ${s.demo || s.missing?.length ? 'disabled' : ''}>Nhận chuyển khoản và nạp ví</label>
+    ${s.webhook ? `<small class="break">Webhook · ${escapeText(s.webhook)}</small>` : ''}
     <label>Mật khẩu quản trị<input name="password" type="password" required autocomplete="current-password" placeholder="Nhập lại để xác nhận"></label>
     ${!s.demo && s.hasKeys ? '<button type="submit" class="outline" value="confirm">Đăng ký webhook đã lưu với payOS</button>' : ''}
     ${s.updated ? `<small>Cập nhật lần cuối · ${dateText(s.updated)}</small>` : ''}`,
@@ -299,5 +308,6 @@ function editGateway() {
       return 'Đã lưu cấu hình payOS.'
     },
   )
+  if (s.missing?.length) editor.querySelector('.primary').disabled = true
 }
 dashboard()

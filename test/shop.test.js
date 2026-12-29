@@ -518,3 +518,83 @@ test('Render email and password validation protect separately invited admins', a
   assert.equal((await other('admin/dashboard')).email, customer.email)
   assert.equal((await db.rows('admins')).length, 2)
 })
+
+test('Render placeholders leave payOS disabled and allow encrypted admin credentials', async (t) => {
+  const origin = 'https://store.onrender.com'
+  const env = {
+    PROMART_CONFIG_KEY: randomUUID(),
+    RENDER_EXTERNAL_URL: origin,
+    PAYOS_CLIENT_ID: 'UNSET',
+    PAYOS_API_KEY: 'UNSET',
+    PAYOS_CHECKSUM_KEY: 'UNSET',
+  }
+  assert.equal(payosConfig(env), null)
+  const { user, browser, db } = await shop(t, null, env)
+  const { admin } = await manage(browser, db)
+  const { settings } = await admin('admin/dashboard')
+  assert.equal(settings.fromEnv, false)
+  assert.equal(settings.webhook, origin + '/api/payos/webhook')
+  assert.equal((await user('shop')).payos, false)
+  await user('payos/webhook', {}, 503)
+  const stored = { ...settingsBody(), origin }
+  await admin('admin/payos', stored)
+  const load = require('../settings')
+  const changed = { ...env, ...settingsBody() }
+  const switched = await load(db, null, changed)
+  assert.ok(switched.current().client.apiKey === changed.PAYOS_API_KEY)
+  assert.equal(switched.info().fromEnv, true)
+  const partial = await load(db, null, { ...changed, PAYOS_CHECKSUM_KEY: 'UNSET' })
+  assert.equal(partial.current(), null)
+  assert.equal(partial.enabled(), false)
+  assert.deepEqual(partial.info().missing, ['PAYOS_CHECKSUM_KEY'])
+  const restored = await load(db, null, env)
+  assert.ok(restored.current().client.apiKey === stored.PAYOS_API_KEY)
+})
+
+test('Render keys support webhook verification and the admin switch, without copying credentials to the database', async (t) => {
+  const env = {
+    PROMART_CONFIG_KEY: randomUUID(),
+    RENDER_EXTERNAL_URL: 'https://store.onrender.com',
+    APP_URL: '',
+    PAYOS_CLIENT_ID: randomUUID(),
+    PAYOS_API_KEY: randomUUID(),
+    PAYOS_CHECKSUM_KEY: randomUUID(),
+  }
+  const gateway = payosConfig(env)
+  assert.equal(gateway.origin, env.RENDER_EXTERNAL_URL)
+  const { db, browser, user } = await shop(t, gateway, env)
+  const { admin } = await manage(browser, db)
+  assert.equal((await user('shop')).payos, true)
+  const dash = await admin('admin/dashboard')
+  assert.ok(dash.settings.fromEnv && dash.settings.hasKeys)
+  const data = {
+    orderCode: 123,
+    code: '00',
+    currency: 'VND',
+    amount: 10000,
+    paymentLinkId: randomUUID(),
+    reference: 'test',
+    accountNumber: '123',
+    description: 'TEST',
+    transactionDateTime: '2025-01-01 10:00:00',
+    desc: 'OK',
+  }
+  const signature = await gateway.client.crypto.createSignatureFromObj(data, env.PAYOS_CHECKSUM_KEY)
+  await user('payos/webhook', { code: '00', success: true, data, signature: 'wrong' }, 400)
+  await user('payos/webhook', { code: '00', success: true, data, signature })
+  const toggle = { password: customer.password, origin: env.RENDER_EXTERNAL_URL, enabled: false }
+  await admin('admin/payos', { ...toggle, PAYOS_API_KEY: randomUUID() }, 409)
+  const saved = await admin('admin/payos', toggle)
+  assert.equal((await user('shop')).payos, false)
+  for (const k of ['PAYOS_API_KEY', 'PAYOS_CLIENT_ID', 'PAYOS_CHECKSUM_KEY'])
+    assert.equal(JSON.stringify([dash, saved]).includes(env[k]), false)
+  const load = require('../settings')
+  const rotated = { ...env, PAYOS_API_KEY: randomUUID() }
+  const result = await load(db, null, rotated)
+  assert.equal(result.enabled(), false)
+  assert.ok(result.current().client.apiKey === rotated.PAYOS_API_KEY)
+  const cleared = await load(db, null, { PROMART_CONFIG_KEY: env.PROMART_CONFIG_KEY })
+  assert.equal(cleared.current(), null)
+  await admin('admin/payos', { ...toggle, enabled: true })
+  assert.equal((await user('shop')).payos, true)
+})

@@ -28,3 +28,9 @@ services:
         sync: false
       - key: PROMART_ADMIN_PASSWORD
         generateValue: true
+      - key: PAYOS_CLIENT_ID
+        sync: false
+      - key: PAYOS_API_KEY
+        sync: false
+      - key: PAYOS_CHECKSUM_KEY
+        sync: false
