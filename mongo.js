@@ -9,6 +9,7 @@ const unique = {
   alerts: 'id',
   outbox: 'id',
   challenges: 'id',
+  provider_settings: 'id',
   storefront: 'id',
   support_messages: 'id',
   users: 'email',

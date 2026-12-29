@@ -11,6 +11,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     CREATE TABLE IF NOT EXISTS audit(id TEXT PRIMARY KEY, actor TEXT, action TEXT, created INTEGER);
     CREATE TABLE IF NOT EXISTS alerts(id TEXT PRIMARY KEY, email TEXT, message TEXT, created INTEGER);
     CREATE TABLE IF NOT EXISTS outbox(id TEXT PRIMARY KEY, email TEXT, subject TEXT, body TEXT, attempts INTEGER, due INTEGER);
+    CREATE TABLE IF NOT EXISTS provider_settings(id INTEGER PRIMARY KEY, payload TEXT NOT NULL, updated INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY, secret TEXT, expires INTEGER, attempts INTEGER);
     PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS users(email TEXT PRIMARY KEY, salt TEXT, hash TEXT);

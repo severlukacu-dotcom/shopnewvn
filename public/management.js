@@ -312,20 +312,7 @@ function management() {
         ),
     ],
     factor: ['2FA · ' + (data.mfa ? 'Bật' : 'Tắt'), 'key-round', factorSetup],
-    systems: [
-      'Kết nối',
-      'cloud',
-      () => {
-        const s = data.backup
-        adminModal(
-          'Kết nối dịch vụ',
-          `<b>Google · ${data.connections.google ? 'Đã cấu hình' : 'Chưa cấu hình'}</b>
-  <small>Trên Render đặt GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET. URL chuyển hướng là ${escapeText(location.origin)}/api/google/callback</small>
-  <b>Email · ${data.connections.mail ? 'Đã cấu hình' : 'Chưa cấu hình'}</b><small>Đặt RESEND_API_KEY và MAIL_FROM của tên miền đã xác minh. Gửi biên nhận cho email đã xác minh.</small>
-  <b>Sao lưu MongoDB · ${s.error ? 'Có lỗi' : s.enabled ? 'Đã bật' : 'Chưa bật'}</b><small>${s.last ? 'Gần nhất ' + dateText(s.last) : 'Chưa có bản ghi gần nhất'}. ${s.external ? 'Đã đặt URI dự phòng.' : 'Lưu cùng cụm. Đặt BACKUP_MONGODB_URI để tách cụm.'} Tối đa 3 bản mã hóa, mỗi 24 giờ khi dịch vụ hoạt động.</small>`,
-        )
-      },
-    ],
+    systems: ['Kết nối', 'cloud', () => connectionPanel()],
   }
   const allowed = owner ? Object.keys(tabs) : data.role === 'catalog' ? ['products'] : ['orders', 'support']
   if (!allowed.includes(tab)) {

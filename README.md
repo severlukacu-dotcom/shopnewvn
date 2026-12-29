@@ -66,6 +66,19 @@ Sau khi ví đã trừ tiền hoặc máy chủ xác minh thanh toán với payO
 
 ## Tùy chọn tích hợp trên Render
 
+### Kết nối từ trang quản trị
+
+1. Chủ cửa hàng mở `/admin#ket-noi`. Chỉ chủ cửa hàng có quyền cấu hình. Mọi thay đổi cần mật khẩu quản trị và mã TOTP mới nếu đã bật 2FA.
+2. Trong [Google Auth Platform](https://console.cloud.google.com/auth/clients), chọn dự án, cấu hình thông tin ứng dụng và đối tượng sử dụng. Tạo OAuth client loại **Web application**. Dán chính xác URI từ Admin vào **Authorized redirect URIs**. Trên dịch vụ hiện tại, URI là `https://promart-shopnewvn-p8st.onrender.com/api/google/callback`. Với ứng dụng Testing, thêm các tài khoản thử nghiệm. Google có thể yêu cầu xác minh khi phát hành công khai.
+3. Tải tệp JSON khi tạo khóa và nhập bằng **Kết nối Google**. Trình duyệt đọc tệp, lấy hai trường Client ID và Client Secret. Có thể nhập thủ công. Sau khi Google xác nhận, khóa được mã hóa trên máy chủ và dùng ngay. Việc kiểm tra kết nối không tạo tài khoản khách. Khách chỉ cần phạm vi openid và email.
+4. Để gửi OTP bằng Gmail, bật [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) trong cùng dự án, khai báo phạm vi gmail.send nếu cần rồi chọn **Gửi bằng Gmail**. Chủ hộp thư cấp quyền gửi ngoại tuyến riêng. Gmail phải chấp nhận thư thử gửi tới chính tài khoản đã chọn trước khi lưu. Quyền ngoại tuyến của ứng dụng thử nghiệm có thể hết hạn sau 7 ngày. Không cấp quyền đọc thư. Chọn **Ngắt gửi email** để xóa kết nối trong shop và [thu hồi ở Google](https://myaccount.google.com/connections) nếu không còn sử dụng.
+5. Có thể chọn **Gửi bằng Resend** với tên miền đã xác minh và một địa chỉ nhận thử. Không cần thiết lập cả hai. Dùng khóa chỉ có quyền gửi. Cấu hình mới thay cấu hình gửi đang lưu khi nhà cung cấp chấp nhận yêu cầu thử. Hãy xác minh thư đến hộp thư thật.
+6. Tệp JSON và mật khẩu chỉ dùng tại trang quản trị HTTPS của shop. Không chuyển qua chat. Cấu hình nhập tại Admin và mã truy cập ngoại tuyến dùng mã hóa xác thực với PROMART_CONFIG_KEY. Chỉ lưu bản mã trong MongoDB và bản sao lưu. Việc ngắt tại shop không thu hồi khóa ở nhà cung cấp.
+
+### Quản lý trực tiếp bằng biến môi trường
+
+Các biến đã đặt trên Render được ưu tiên theo từng nhóm dịch vụ. Xóa cả nhóm biến nếu muốn chuyển sang quản lý nhóm đó trong Admin. Khi dùng biến môi trường, trạng thái chỉ cho biết đã cấu hình, không xác nhận rằng khóa còn hiệu lực.
+
 Trong **Environment** của chính dịch vụ, giữ nguyên các biến hiện có. Không đưa khóa, mật khẩu, ảnh QR xác thực hay dữ liệu thật lên Git. Xem trạng thái trong **Admin → Kết nối**.
 
 - Google Cloud Console cần OAuth 2.0 loại Web application với URI chuyển hướng bằng tên miền HTTPS của shop cộng đường dẫn `/api/google/callback`. Đặt `GOOGLE_CLIENT_ID` và `GOOGLE_CLIENT_SECRET`. Máy chủ dùng APP_URL hoặc RENDER_EXTERNAL_URL. Hỗ trợ Gmail và Google Workspace. Tài khoản trùng email cần đăng nhập bằng mật khẩu rồi liên kết tại Bảo mật.

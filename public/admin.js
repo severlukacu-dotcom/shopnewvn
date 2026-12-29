@@ -203,6 +203,11 @@ async function dashboard() {
     }
   management()
   table()
+  if (data.role === 'owner' && /^#ket-noi(?:-[a-z]+)?$/.test(location.hash)) {
+    const result = location.hash.slice('#ket-noi-'.length)
+    history.replaceState(null, '', '/admin')
+    connectionPanel(result)
+  }
 }
 function table() {
   for (const b of root.querySelectorAll('[data-tab]')) {

@@ -15,6 +15,7 @@ const tables = [
   'wallet_entries',
   'delivery_units',
   'payos_settings',
+  'provider_settings',
   'support_messages',
   'vouchers',
   'reviews',

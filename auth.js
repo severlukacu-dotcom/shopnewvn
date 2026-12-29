@@ -73,6 +73,7 @@ function installAuth(app, db, secure, identity) {
           const staff = await db.one('admins', { email: session.email })
           if (staff && !staff.disabled) {
             req.admin = session.email
+            req.adminSession = session.token
             req.role = staff.role || 'owner'
             req.mfa = !!staff.factor
           }

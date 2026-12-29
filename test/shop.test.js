@@ -965,6 +965,7 @@ test('staff have scoped dashboards and access is revoked on disable or customer 
   for (const path of [
     'admin/products',
     'admin/payos',
+    'admin/connections',
     'admin/staff',
     'admin/vouchers',
     'admin/block',
@@ -1004,6 +1005,8 @@ test('device revocation, encrypted TOTP setup and replay prevention', async (t) 
   await admin('admin/auth', { ...customer, factor: token }, 403)
   await admin('admin/auth', { ...customer, factor: factor.generate({ timestamp: Date.now() + 30000 }) })
   assert.equal((await admin('admin/dashboard')).mfa, true)
+  await admin('admin/connections', { action: 'removeMail', password: customer.password }, 403)
+  await admin('admin/connections', { action: 'removeMail', password: customer.password, factor: token }, 403)
 })
 test('OTP is single use, resets sessions and receipts are queued once only for verified accounts', async (t) => {
   const { user, db, gateway } = await shop(t, bank(), {
@@ -1140,4 +1143,151 @@ test('duration variants use separate inventory, reject duplicate durations and k
   assert.equal((await user('orders'))[0].items[0].months, 3)
   await user('payments/' + p.code + '/cancel', {})
   assert.equal((await item(id)).stock, 2)
+})
+
+test('owner verifies Google separately, grants Gmail send only on request and uses it for OTP', async (t) => {
+  const env = { APP_URL: 'https://store.example', PROMART_CONFIG_KEY: randomUUID() }
+  const { db, url, user, browser } = await shop(t, bank(), env)
+  const post = (path, body, cookie = '') =>
+    fetch(url + path, {
+      method: 'POST',
+      headers: { cookie, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const auth = await post('admin/auth', { ...customer, register: true, invite: await invite(db) })
+  const adminCookie = auth.headers.get('set-cookie').split(';')[0]
+  const connect = (body) => post('admin/connections', { password: customer.password, ...body }, adminCookie)
+  const clientId = '100000-demo.apps.googleusercontent.com'
+  const secret = randomUUID(),
+    refresh = randomUUID()
+  const scope = 'https://www.googleapis.com/auth/gmail.send'
+  const google = { action: 'google', clientId, secret }
+  const setup = async (data) => {
+    const r = await connect(data)
+    assert.equal(r.status, 200)
+    const address = new URL((await r.json()).url)
+    const state = address.searchParams.get('state')
+    const cookie = r.headers.get('set-cookie').split(';')[0]
+    assert.match(cookie, /^provider_flow=/)
+    assert.match(state, /^setup-/)
+    assert.equal(address.searchParams.get('code_challenge_method'), 'S256')
+    assert.equal(address.searchParams.get('redirect_uri'), env.APP_URL + '/api/google/callback')
+    assert.ok(!address.href.includes(secret))
+    const complete = async (value = cookie) =>
+      (
+        await fetch(url + 'google/callback?code=mock&state=' + state, {
+          headers: { cookie: value },
+          redirect: 'manual',
+        })
+      ).headers.get('location')
+    return { address, complete }
+  }
+  const proto = require('google-auth-library').OAuth2Client.prototype
+  t.mock.method(proto, 'getToken', async ({ codeVerifier }) => {
+    assert.ok(codeVerifier)
+    return { tokens: { id_token: 'stub', refresh_token: refresh, scope } }
+  })
+  t.mock.method(proto, 'verifyIdToken', async ({ audience }) => {
+    assert.equal(audience, clientId)
+    return { getPayload: () => ({ email_verified: true, email: 'shop@gmail.com', sub: 'sample' }) }
+  })
+  const sent = []
+  let failDelivery = false
+  t.mock.method(proto, 'request', async function ({ url, data }) {
+    assert.equal(url, 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send')
+    assert.equal(this.credentials.refresh_token, refresh)
+    if (failDelivery) throw Error()
+    sent.push(Buffer.from(data.raw, 'base64url').toString())
+    return { data: { id: 'sample' } }
+  })
+  await user('admin/connections', {}, 401)
+  assert.equal((await connect({ ...google, password: 'wrong' })).status, 403)
+  const first = await setup(google)
+  assert.equal(first.address.searchParams.get('scope'), 'openid email')
+  assert.ok(!JSON.stringify(await db.rows('challenges')).includes(secret))
+  assert.equal(await first.complete(''), '/admin#ket-noi-error')
+  assert.equal(await first.complete(), '/admin#ket-noi-google')
+  assert.equal(await first.complete(), '/admin#ket-noi-expired')
+  assert.deepEqual((await user('shop')).connections, { google: true, mail: false, mfa: true })
+  assert.equal((await db.rows('users')).length, 1)
+  const guest = await browser()('google/start', { terms })
+  assert.equal(new URL(guest.url).searchParams.get('client_id'), clientId)
+  assert.ok(!guest.url.includes('gmail.send'))
+  assert.equal(sent.length, 0)
+  const gmail = await setup({ action: 'gmail' })
+  assert.equal(gmail.address.searchParams.get('access_type'), 'offline')
+  assert.equal(gmail.address.searchParams.get('scope'), 'openid email ' + scope)
+  assert.equal(await gmail.complete(), '/admin#ket-noi-gmail')
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /To: shop@gmail.com/)
+  const current = await db.one('provider_settings', { id: 1 })
+  failDelivery = true
+  assert.equal(await (await setup({ action: 'gmail' })).complete(), '/admin#ket-noi-delivery')
+  assert.deepEqual(await db.one('provider_settings', { id: 1 }), current)
+  failDelivery = false
+  await user('otp/request', { purpose: 'verify' })
+  assert.match(sent[1], /To: customer@example.org/)
+  const otp = Buffer.from(sent[1].split('\r\n\r\n')[1], 'base64').toString().match(/\d{6}/)[0]
+  await user('otp/confirm', { purpose: 'verify', otp })
+  const site = await user('shop')
+  assert.equal(site.connections.mail, true)
+  assert.ok(!JSON.stringify(site).includes('shop@gmail.com'))
+  const dashboard = await (await fetch(url + 'admin/dashboard', { headers: { cookie: adminCookie } })).json()
+  assert.equal(dashboard.providers.mailType, 'gmail')
+  for (const text of [JSON.stringify(dashboard), JSON.stringify(current), JSON.stringify(site)]) {
+    assert.ok(!text.includes(secret) && !text.includes(refresh))
+  }
+  const stale = await setup(google)
+  assert.equal((await connect({ action: 'removeGoogle' })).status, 200)
+  assert.equal(await stale.complete(), '/admin#ket-noi-expired')
+  assert.deepEqual((await user('shop')).connections, { google: false, mail: false, mfa: true })
+})
+
+test('Resend setup tests delivery, encrypts configuration across restarts and respects environment overrides', async (t) => {
+  const env = { PROMART_CONFIG_KEY: randomUUID() }
+  const { db, user, browser } = await shop(t, bank(), env)
+  const { admin } = await manage(browser, db)
+  const key = 're_' + randomUUID()
+  const settings = {
+    action: 'resend',
+    key,
+    from: 'shop@store.example',
+    recipient: 'owner@store.example',
+    password: customer.password,
+  }
+  const old = global.fetch
+  let accepted = false
+  const mail = []
+  t.mock.method(global, 'fetch', async (url, opts) => {
+    if (url !== 'https://api.resend.com/emails') return old(url, opts)
+    assert.equal(opts.headers.Authorization, 'Bearer ' + key)
+    mail.push(JSON.parse(opts.body))
+    return Response.json({}, { status: accepted ? 200 : 403 })
+  })
+  await admin('admin/connections', { ...settings, from: 'test@resend.dev' }, 400)
+  await admin('admin/connections', settings, 502)
+  assert.equal((await user('shop')).connections.mail, false)
+  accepted = true
+  await admin('admin/connections', settings)
+  assert.equal(mail.length, 2)
+  assert.deepEqual(mail[1].to, [settings.recipient])
+  const view = await admin('admin/dashboard')
+  assert.equal(view.providers.mailType, 'resend')
+  assert.ok(!JSON.stringify(view).includes(key))
+  assert.ok(!JSON.stringify(await db.rows('provider_settings')).includes(key))
+  const access = require('../identity').identity(db, env, false)
+  await access.providers.refresh()
+  assert.equal(access.ready.mail, true)
+  assert.equal(access.providers.status().sender, settings.from)
+  await admin('admin/connections', { action: 'removeMail', password: customer.password })
+  await access.providers.refresh()
+  assert.equal(access.ready.mail, false)
+  const managed = await shop(t, bank(), {
+    ...env,
+    RESEND_API_KEY: 'configured-on-server',
+    GOOGLE_CLIENT_ID: 'render',
+  })
+  const owner = (await manage(managed.browser, managed.db)).admin
+  await owner('admin/connections', settings, 409)
+  await owner('admin/connections', { action: 'removeGoogle', password: customer.password }, 409)
 })

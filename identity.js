@@ -1,6 +1,6 @@
 const crypto = require('node:crypto')
 const derive = require('node:util').promisify(crypto.scrypt)
-const { OAuth2Client } = require('google-auth-library')
+const createProviders = require('./providers')
 const { TOTP, Secret } = require('otpauth')
 const QRCode = require('qrcode')
 const { ShopError } = require('./database')
@@ -31,20 +31,11 @@ const audit = async (db, actor, action) =>
 const fail = (message, status = 400) => {
   throw new ShopError(status, message)
 }
-const flags = (env) => ({
-  mail: !!(env.RESEND_API_KEY && env.MAIL_FROM),
-  google: !!(
-    env.GOOGLE_CLIENT_ID &&
-    env.GOOGLE_CLIENT_SECRET &&
-    /^https:\/\//.test(env.APP_URL || env.RENDER_EXTERNAL_URL || '')
-  ),
-  mfa: env.PROMART_CONFIG_KEY?.length >= 32,
-})
 function identity(db, env, secure) {
-  const ready = flags(env)
-  const key = ready.mfa
-    ? crypto.createHmac('sha256', env.PROMART_CONFIG_KEY).update('promart:admin:totp:v1').digest()
-    : crypto.randomBytes(32)
+  const key =
+    env.PROMART_CONFIG_KEY?.length >= 32
+      ? crypto.createHmac('sha256', env.PROMART_CONFIG_KEY).update('promart:admin:totp:v1').digest()
+      : crypto.randomBytes(32)
   const tag = (value) => crypto.createHmac('sha256', key).update(value).digest('hex')
   const cookie = { httpOnly: true, secure, sameSite: 'lax', path: '/', maxAge: 7 * 86400000 }
   const seal = (secret, email) => {
@@ -76,20 +67,23 @@ function identity(db, env, secure) {
       fail('Mã xác thực sai hoặc đã dùng. Chờ mã mới.', 403)
     return counter
   }
-  async function send(to, subject, text, id) {
-    if (!ready.mail) fail('Chưa kết nối dịch vụ gửi email.', 503)
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: 'Bearer ' + env.RESEND_API_KEY,
-        'Content-Type': 'application/json',
-        'Idempotency-Key': id,
-      },
-      body: JSON.stringify({ from: env.MAIL_FROM, to: [to], subject, text }),
-      signal: AbortSignal.timeout(10000),
-    })
-    if (!response.ok) throw Error('Email delivery failed')
+  async function authenticate(req) {
+    const u = await db.one('admins', { email: req.admin })
+    if (!(await checkPassword(req.body.password, u))) fail('Mật khẩu quản trị chưa đúng.', 403)
+    if (u.factor) {
+      const last_step = step(u, req.body.factor)
+      if (
+        !(await db.update(
+          'admins',
+          { email: req.admin, last_step: u.last_step, factor: u.factor },
+          { last_step },
+        ))
+      )
+        fail('Hãy sử dụng mã 2FA mới.', 403)
+    }
   }
+  const providers = createProviders(db, env, { secure, seal, open, tag, authenticate })
+  const { ready, send } = providers
   const enqueue = (tx, email, subject, body, id = crypto.randomUUID()) =>
     tx.insert('outbox', { id, email, subject, body, attempts: 0, due: Date.now() })
   async function receipt(tx, p) {
@@ -259,14 +253,7 @@ function identity(db, env, secure) {
       if (!result) fail('Mã sai, đã dùng hoặc hết hạn.')
       res.json({ ok: true })
     })
-    const google = () => {
-      if (!ready.google) fail('Cửa hàng chưa kết nối Google.', 503)
-      return new OAuth2Client(
-        env.GOOGLE_CLIENT_ID,
-        env.GOOGLE_CLIENT_SECRET,
-        new URL('/api/google/callback', env.APP_URL || env.RENDER_EXTERNAL_URL).href,
-      )
-    }
+    const google = providers.customerClient
     app.post('/api/google/start', limit(10), async (req, res) => {
       const client = google(),
         state = random(),
@@ -279,19 +266,19 @@ function identity(db, env, secure) {
         consent,
       })
       await db.insert('challenges', { id: 'google:' + digest(state), secret, expires: Date.now() + 600000 })
-      res
-        .cookie('google_flow', tag(state), { ...cookie, maxAge: 600000 })
-        .json({
-          url: client.generateAuthUrl({
-            scope: ['openid', 'email'],
-            state,
-            code_challenge: codeChallenge,
-            code_challenge_method: 'S256',
-            prompt: 'select_account',
-          }),
-        })
+      res.cookie('google_flow', tag(state), { ...cookie, maxAge: 600000 }).json({
+        url: client.generateAuthUrl({
+          scope: ['openid', 'email'],
+          state,
+          code_challenge: codeChallenge,
+          code_challenge_method: 'S256',
+          prompt: 'select_account',
+        }),
+      })
     })
     app.get('/api/google/callback', limit(20), async (req, res) => {
+      if (typeof req.query.state === 'string' && req.query.state.startsWith('setup-'))
+        return providers.finish(req, res)
       try {
         const { state, code } = req.query
         if (
@@ -305,11 +292,10 @@ function identity(db, env, secure) {
         if (!row || row.expires < Date.now() || !(await db.remove('challenges', { id }))) throw Error()
         const { codeVerifier, link, session, consent } = JSON.parse(row.secret)
         if (session !== req.sessionToken) throw Error()
-        const client = google()
+        const client = google(),
+          audience = providers.clientId()
         const { tokens } = await client.getToken({ code, codeVerifier })
-        const claims = (
-          await client.verifyIdToken({ idToken: tokens.id_token, audience: env.GOOGLE_CLIENT_ID })
-        ).getPayload()
+        const claims = (await client.verifyIdToken({ idToken: tokens.id_token, audience })).getPayload()
         const email = claims.email?.toLowerCase(),
           sub = claims.sub
         if (
@@ -348,6 +334,7 @@ function identity(db, env, secure) {
     })
   }
   function installAdmin(app) {
+    providers.installAdmin(app)
     app.post('/api/admin/factor', limit(8, 5 * 60000), async (req, res) => {
       if (!ready.mfa) fail('Cần đặt PROMART_CONFIG_KEY trên Render.')
       const email = req.admin,
@@ -419,6 +406,6 @@ function identity(db, env, secure) {
       res.json({ ok: true })
     })
   }
-  return { ready, installPublic, installAdmin, login, receipt, flush }
+  return { providers, ready, installPublic, installAdmin, login, receipt, flush }
 }
 module.exports = { identity, audit, device }

@@ -67,6 +67,14 @@ async function createApp(db, gateway, env = process.env) {
   })
   const secure = env.NODE_ENV === 'production' || !!gateway
   const access = identity(db, env, secure)
+  await access.providers.refresh()
+  app.use(
+    ['/api/shop', '/api/admin/dashboard', '/api/admin/connections', '/api/google', '/api/otp'],
+    async (req, res, next) => {
+      await access.providers.refresh()
+      next()
+    },
+  )
   config.receipt = access.receipt
   installAuth(app, db, secure, access)
   access.installPublic(app)
@@ -217,6 +225,7 @@ async function createApp(db, gateway, env = process.env) {
       email: req.admin,
       role: req.role,
       mfa: req.mfa,
+      providers: owner ? access.providers.status() : undefined,
       connections: access.ready,
       backup: backup.status(),
       cases,
