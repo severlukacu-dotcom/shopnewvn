@@ -26,7 +26,8 @@ const logos = {
 }
 
 function fields(body) {
-  const { logo, price, old, months, category, active } = body
+  const { logo, price, old, months, category, active, delivery = 'manual' } = body
+  if (!['manual', 'auto'].includes(delivery)) throw new ShopError(400, 'Cách giao hàng không hợp lệ.')
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   const desc = typeof body.desc === 'string' ? body.desc.trim() : ''
   if (!name || name.length > 80 || !desc || desc.length > 1000)
@@ -64,11 +65,12 @@ function fields(body) {
     description: desc,
     active: +active,
     stock: body.stock,
+    delivery,
     locked: +body.locked,
   }
 }
 
-async function catalog(db, initialStock) {
+async function catalog(db, fulfillment, initialStock) {
   await db.transaction(async (tx) => {
     if (await tx.one('products')) return
     for (const p of defaults)
@@ -85,14 +87,15 @@ async function catalog(db, initialStock) {
       .sort((a, b) => a.id - b.id)
       .map(({ description, active, locked, version, reserved, ...p }) => ({
         ...p,
+        delivery: p.delivery || 'manual',
         desc: description,
         locked: !!locked,
         ...(admin ? { active: !!active, version, reserved } : {}),
       }))
   }
   // Available stock excludes units held by pending bank orders. Admin edits only the available count.
-  async function adjust(tx, items, action) {
-    for (const { id, q } of items) {
+  async function adjust(tx, items, action, orderId) {
+    for (const { id, q, delivery = 'manual' } of items) {
       const product = await tx.one('products', { id })
       if (!product) throw new ShopError(409, 'Sản phẩm không còn tồn tại.')
       let { stock, reserved, version } = product
@@ -106,6 +109,7 @@ async function catalog(db, initialStock) {
         reserved -= q
         if (action === 'release') stock += q
       }
+      if (delivery === 'auto') await fulfillment.move(tx, id, q, orderId, action)
       const changed = await tx.update('products', { id, version }, { stock, reserved, version: version + 1 })
       if (!changed) throw new ShopError(409, 'Tồn kho đã thay đổi. Vui lòng thử lại.')
     }
@@ -116,7 +120,11 @@ async function catalog(db, initialStock) {
       try {
         const id = await db.transaction(async (tx) => {
           const next = (await tx.rows('products')).reduce((n, p) => Math.max(n, p.id + 1), 0)
-          await tx.insert('products', { id: next, version: 1, reserved: 0, ...values })
+          const stock =
+            values.delivery === 'auto'
+              ? await fulfillment.importUnits(tx, next, req.body.units)
+              : values.stock
+          await tx.insert('products', { id: next, version: 1, reserved: 0, ...values, stock })
           return next
         })
         res.status(201).json({ id })
@@ -130,11 +138,17 @@ async function catalog(db, initialStock) {
       const version = req.body.version
       if (!Number.isSafeInteger(id) || !Number.isSafeInteger(version))
         throw new ShopError(400, 'Thiếu phiên bản sản phẩm.')
-      const changes = await db.update(
-        'products',
-        { id, version },
-        { ...fields(req.body), version: version + 1 },
-      )
+      const changes = await db.transaction(async (tx) => {
+        const current = await tx.one('products', { id, version })
+        if (!current) return 0
+        const previous = current.delivery || 'manual'
+        const values = fields({ delivery: previous, ...req.body })
+        if (current.reserved && previous !== values.delivery)
+          throw new ShopError(409, 'Sản phẩm đang được giữ cho đơn chờ thanh toán. Chưa thể đổi cách giao.')
+        const stock =
+          values.delivery === 'auto' ? await fulfillment.importUnits(tx, id, req.body.units) : values.stock
+        return tx.update('products', { id, version }, { ...values, stock, version: version + 1 })
+      })
       if (!changes) throw new ShopError(409, 'Sản phẩm hoặc tồn kho đã thay đổi. Hãy tải lại trước khi sửa.')
       res.json({ id })
     })

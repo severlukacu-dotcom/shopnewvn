@@ -85,7 +85,16 @@ function table() {
     customers: ['Email', 'Số dư ví'],
   }[tab]
   const rows = data[tab].filter((r) =>
-    [r.email, r.code, r.id, r.state, states[r.status], r.name, r.category]
+    [
+      r.email,
+      r.code,
+      r.id,
+      r.state,
+      states[r.status],
+      r.name,
+      r.category,
+      r.items?.flatMap((i) => i.recipients || []).join(' '),
+    ]
       .join(' ')
       .toLowerCase()
       .includes(filter),
@@ -93,7 +102,7 @@ function table() {
   const cells = rows.map((r) => {
     if (tab === 'products')
       return [
-        `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>Gói ${r.months} tháng</small></div></div>`,
+        `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>${r.months} tháng · ${r.delivery === 'auto' ? 'Tự động' : 'Theo email'}</small></div></div>`,
         escapeText(r.category),
         `<b>${money(r.price)}</b>${r.old > r.price ? `<small><del>${money(r.old)}</del></small>` : ''}`,
         `<b class="stock-value">${r.stock.toLocaleString('vi-VN')}</b>${r.reserved ? '<small>Đang giữ ' + r.reserved + '</small>' : ''}`,
@@ -125,10 +134,15 @@ function table() {
     const complete = r.status === 'paid' && r.state === 'Đã thanh toán'
     return [
       details,
-      r.items.map((p) => escapeText(p.name) + ' × ' + p.q).join('<br>'),
+      r.items
+        .map(
+          (p) =>
+            `<div class="fulfillment"><b>${escapeText(p.name)} × ${p.q}</b>${p.delivery === 'auto' ? `<small>${r.status === 'paid' ? 'Đã giao tự động' : 'Giao tự động'}</small>` : r.status === 'paid' ? `<small>Nâng cấp cho</small>${(p.recipients || [r.email]).map((email) => `<div class="recipient">${escapeText(email)}</div>`).join('')}` : '<small>Nâng cấp theo email</small>'}</div>`,
+        )
+        .join(''),
       money(r.total) + '<small>' + method + '</small>',
       badge(r.status, r.state),
-      complete ? `<button class="primary" data-complete="${r.id}">Đã giao</button>` : check,
+      complete ? `<button class="primary" data-complete="${r.id}">Đã nâng cấp</button>` : check,
     ]
   })
   $('#records').innerHTML =
@@ -159,7 +173,8 @@ root.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-check],[data-complete]')
   if (!b) return
   const id = b.dataset.complete
-  if (id && !confirm('Bạn đã giao đầy đủ sản phẩm cho khách và muốn hoàn tất đơn này?')) return
+  if (id && !confirm('Bạn đã nâng cấp tất cả email trong đơn này? Chỉ xác nhận khi khách đã được cấp quyền.'))
+    return
   b.disabled = true
   try {
     await api(id ? 'admin/orders/' + id + '/complete' : 'admin/payments/' + b.dataset.check + '/check', {})
@@ -240,9 +255,19 @@ function editProduct(p) {
       <label>Giá bán (đ)<input type="number" required min="2000" max="100000000" name="price" placeholder="99000" value="${p?.price || ''}"></label>
       <label>Giá gốc (đ)<input type="number" min="2000" max="100000000" name="old" placeholder="Không bắt buộc" value="${p?.old > p?.price ? p.old : ''}"></label>
       <label>Thời hạn (tháng)<input type="number" required name="months" min="1" max="120" value="${p?.months || 1}"></label>
-      <label>Số lượng có sẵn<input type="number" required name="stock" inputmode="numeric" min="0" max="1000000" step="1" value="${p?.stock ?? 0}"></label>
+      <label id="manualStock">Số lượng có sẵn<input type="number" required name="stock" inputmode="numeric" min="0" max="1000000" step="1" value="${p?.stock ?? 0}"></label>
     </div>
-    <div class="stock-hint"><small>Đang giữ ${p?.reserved || 0} cho đơn chờ thanh toán. Nhập 0 để báo hết hàng.</small>
+    <label>Cách giao gói Pro<select name="delivery">
+      ${option('manual', 'Nâng cấp thủ công theo email', p?.delivery || 'manual')}
+      ${option('auto', 'Giao tự động từ kho', p?.delivery)}
+    </select></label>
+    <div id="automaticStock" class="hint" hidden>
+      <label>Nhập thêm vào kho<textarea rows="4" name="units" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Mỗi dòng một mã kích hoạt, link mời hoặc tài khoản được phép phân phối"></textarea></label>
+      <small id="batchCount" aria-live="polite"></small>
+      <small>Mỗi lần nhập tối đa 50 dòng, mỗi dòng 1.500 ký tự. Khách nhận một dòng cho mỗi gói sau khi trả tiền. Nội dung được mã hóa và không hiện lại ở trang quản trị.</small>
+    </div>
+    <div id="manualNote" class="hint">Khách nhập email nhận gói. Bạn nâng cấp tại nhà cung cấp rồi xác nhận trong Đơn hàng.${p?.delivery === 'auto' ? ' Hàng chưa giao vẫn được giữ riêng khi bạn chuyển cách giao.' : ''}</div>
+    <div class="stock-hint" id="manualHint"><small>Đang giữ ${p?.reserved || 0} cho đơn chờ thanh toán. Nhập 0 để báo hết hàng.</small>
       <button id="soldOut" type="button">Đặt hết hàng</button></div>
     <div class="field-pair flags">
       <label class="switch"><input type="checkbox" name="active" ${p?.active !== false ? 'checked' : ''}>Hiện trên cửa hàng</label>
@@ -257,7 +282,8 @@ function editProduct(p) {
         price: +f.price,
         old: f.old ? +f.old : null,
         months: +f.months,
-        stock: +f.stock,
+        stock: f.delivery === 'auto' ? 0 : +f.stock,
+        units: f.delivery === 'auto' ? f.units : undefined,
         active: f.active === 'on',
         locked: f.locked === 'on',
         version: p?.version,
@@ -265,6 +291,25 @@ function editProduct(p) {
       return p ? 'Đã cập nhật sản phẩm.' : 'Đã thêm sản phẩm.'
     },
   )
+  const form = editor.querySelector('form')
+  const { delivery, stock, units } = form.elements
+  if (p?.delivery === 'auto') stock.value = 0
+  function updateBatch() {
+    const count = units.value.split(/\r?\n/).filter((v) => v.trim()).length
+    $('#batchCount').textContent =
+      `${p?.delivery === 'auto' ? 'Có sẵn ' + p.stock + ' · Đang giữ ' + p.reserved + ' · ' : ''}Thêm ${count} dòng`
+  }
+  function chooseDelivery() {
+    const auto = delivery.value === 'auto'
+    $('#manualStock').hidden = $('#manualHint').hidden = $('#manualNote').hidden = auto
+    $('#automaticStock').hidden = !auto
+    units.disabled = !auto
+    stock.disabled = auto
+    updateBatch()
+  }
+  delivery.onchange = chooseDelivery
+  units.oninput = updateBatch
+  chooseDelivery()
   $('#soldOut').onclick = () => {
     const stock = editor.querySelector('[name=stock]')
     stock.value = 0

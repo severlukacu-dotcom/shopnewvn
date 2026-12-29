@@ -131,4 +131,4 @@ function customer(req, res, next) {
   next()
 }
 
-module.exports = { installAuth, customer, limit, syncAdmin }
+module.exports = { installAuth, customer, limit, syncAdmin, validEmail }

@@ -41,6 +41,12 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
       category TEXT NOT NULL, description TEXT NOT NULL, active INTEGER NOT NULL,
       version INTEGER NOT NULL DEFAULT 1
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS delivery_units(
+      id TEXT PRIMARY KEY, product INTEGER NOT NULL, state TEXT NOT NULL,
+      order_id TEXT, payload BLOB NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS delivery_stock ON delivery_units(product,state);
+    CREATE INDEX IF NOT EXISTS delivery_orders ON delivery_units(order_id,state);
     CREATE TABLE IF NOT EXISTS payos_settings(
       id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL, updated INTEGER NOT NULL
     ) STRICT;
@@ -61,6 +67,13 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
       db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' INTEGER NOT NULL DEFAULT 0')
     }
   }
+  if (
+    !db
+      .prepare('PRAGMA table_info(products)')
+      .all()
+      .some((c) => c.name === 'delivery')
+  )
+    db.exec("ALTER TABLE products ADD COLUMN delivery TEXT NOT NULL DEFAULT 'manual'")
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS managed_admin ON admins(managed) WHERE managed=1')
   return db
 }
@@ -86,6 +99,9 @@ function sqliteStore(db) {
     name: 'SQLite',
     one(table, filter = {}) {
       return db.prepare('SELECT * FROM ' + table + where(filter) + ' LIMIT 1').get(...Object.values(filter))
+    },
+    count(table, filter) {
+      return db.prepare('SELECT COUNT(*) AS n FROM ' + table + where(filter)).get(...Object.values(filter)).n
     },
     rows(table, filter = {}) {
       return db.prepare('SELECT * FROM ' + table + where(filter)).all(...Object.values(filter))

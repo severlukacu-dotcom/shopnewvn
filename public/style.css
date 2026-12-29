@@ -1482,3 +1482,80 @@ nav button {
     display: none;
   }
 }
+.deliver-label {
+  margin-top: 9px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #52665d;
+}
+.deliver-label svg,
+.delivery-note b svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.delivery-note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid #cde9dc;
+  border-radius: 14px;
+  background: #f0faf5;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #295545;
+  overflow-wrap: anywhere;
+}
+.delivery-note b {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #07593e;
+}
+.delivery-note label {
+  margin-top: 3px;
+}
+.delivery-note input {
+  background: #fff;
+  min-width: 0;
+  padding: 10px;
+}
+.receipt-btn {
+  margin-top: 8px;
+  width: 100%;
+}
+.receipt .status {
+  justify-self: start;
+}
+.receipt-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border-radius: 10px;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 12px;
+}
+.receipt-line code {
+  overflow-wrap: anywhere;
+  user-select: all;
+  white-space: pre-wrap;
+  font-size: 14px;
+  color: #102f25;
+}
+.receipt-line .outline {
+  padding: 8px;
+}
+@media (max-width: 520px) {
+  .deliver-label {
+    font-size: 10px;
+    gap: 4px;
+    line-height: 1.5;
+  }
+  .deliver-label svg {
+    width: 12px;
+  }
+}

@@ -7,6 +7,7 @@ const unique = {
   admin_sessions: 'token',
   admin_invite: 'slot',
   products: 'id',
+  delivery_units: 'id',
   payos_settings: 'id',
   orders: 'id',
   payments: 'code',
@@ -33,6 +34,8 @@ async function mongo(uri, name) {
     await db
       .collection('admins')
       .createIndex({ managed: 1 }, { unique: true, partialFilterExpression: { managed: 1 } })
+    await db.collection('delivery_units').createIndex({ product: 1, state: 1 })
+    await db.collection('delivery_units').createIndex({ order_id: 1, state: 1 })
     await db.collection('payments').createIndex({ email: 1, request_key: 1 }, { unique: true })
     for (const key of ['link_id', 'order_id']) {
       await db
@@ -54,6 +57,9 @@ async function mongo(uri, name) {
       name: 'MongoDB',
       one(table, filter = {}) {
         return db.collection(table).findOne(filter, options)
+      },
+      count(table, filter) {
+        return db.collection(table).countDocuments(filter, { session })
       },
       rows(table, filter = {}) {
         return db.collection(table).find(filter, options).toArray()

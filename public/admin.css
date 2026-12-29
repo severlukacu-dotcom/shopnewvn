@@ -454,3 +454,25 @@ td button svg {
     justify-content: flex-end;
   }
 }
+.fulfillment + .fulfillment {
+  margin-top: 10px;
+}
+.recipient {
+  font-weight: 600;
+  color: #006748;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+#automaticStock {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+#automaticStock textarea {
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+}
+#batchCount {
+  color: var(--green);
+  font-weight: 600;
+}

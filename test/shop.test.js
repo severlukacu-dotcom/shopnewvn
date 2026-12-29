@@ -598,3 +598,127 @@ test('Render keys support webhook verification and the admin switch, without cop
   await admin('admin/payos', { ...toggle, enabled: true })
   assert.equal((await user('shop')).payos, true)
 })
+
+async function deliveryShop(t, lines) {
+  const env = { PROMART_CONFIG_KEY: randomUUID() }
+  const app = await shop(t, bank(), env)
+  const ops = await manage(app.browser, app.db)
+  await ops.save(await ops.item(), { delivery: 'auto', stock: 9999, units: lines.join('\n') })
+  assert.equal((await ops.item()).stock, lines.length)
+  return { ...app, ...ops, env }
+}
+
+test('only a paid order owner can read encrypted inventory, and repeat delivery returns the same items', async (t) => {
+  const lines = [randomUUID(), randomUUID()]
+  const { db, user, browser, admin, gateway, item, save, env } = await deliveryShop(t, lines)
+  const data = { ...order('payos'), cart: { 0: 2 }, amount: 298000 }
+  const p = await user('payments', data)
+  const url = 'orders/' + p.orderId + '/delivery'
+  await user(url, null, 409)
+  await browser()(url, null, 401)
+  await save(await item(), { delivery: 'manual' }, 409)
+  assert.equal((await item()).reserved, 2)
+  for (const unit of await db.rows('delivery_units')) {
+    assert.equal(unit.state, 'held')
+    assert.ok(lines.every((v) => !Buffer.from(unit.payload).includes(v)))
+  }
+  const event = await gateway.event(p.code)
+  await Promise.all([user('payos/webhook', event), user('payos/webhook', event)])
+  const result = await user(url)
+  assert.deepEqual(result.items[0].values.sort(), lines.sort())
+  assert.ok((await user('payments', data)).instant)
+  const other = browser()
+  await other('auth', { ...customer, email: 'another@example.org', register: true })
+  await other(url, null, 404)
+  assert.equal((await user('orders'))[0].state, 'Hoàn tất')
+  const ordinary = JSON.stringify([
+    await user('shop'),
+    await user('orders'),
+    await admin('admin/dashboard'),
+    await user('payments/' + p.code),
+  ])
+  assert.ok(lines.every((line) => !ordinary.includes(line)))
+  await createApp(db, gateway, env)
+  await assert.rejects(createApp(db, gateway, { PROMART_CONFIG_KEY: randomUUID() }), /PROMART_CONFIG_KEY/)
+  assert.deepEqual((await user(url)).items[0].values.sort(), lines)
+  assert.equal((await item()).stock, 0)
+  await save(await item(), { units: randomUUID() + '\n' + lines[0] }, 409)
+  assert.equal((await db.rows('delivery_units')).length, 2)
+  await save(await item(), { units: randomUUID() })
+  assert.equal((await item()).stock, 1)
+})
+
+test('large imports are complete, and edits from older clients cannot replace automatic stock', async (t) => {
+  const lines = Array.from({ length: 50 }, (_, i) => String(i).padEnd(1500, 'ệ'))
+  const { item, save, db } = await deliveryShop(t, lines)
+  const product = await item()
+  await save(product, { units: lines.join('\n') + '\nLAST' }, 400)
+  await save(product, { units: 'a'.repeat(1501) }, 400)
+  await save(product, { delivery: undefined, locked: true, stock: 999 })
+  const updated = await item()
+  assert.equal(updated.delivery, 'auto')
+  assert.equal(updated.stock, 50)
+  assert.equal(updated.locked, true)
+  assert.equal(await db.count('delivery_units', { state: 'available' }), 50)
+})
+
+test('cancelling a hold returns its unit, and a late payment cannot retrieve the reassigned unit', async (t) => {
+  const line = randomUUID()
+  const { user, item, gateway, db } = await deliveryShop(t, [line])
+  const p = await user('payments', order('payos'))
+  await user('payments', order('payos'), 409)
+  await user('payments/' + p.code + '/cancel', {})
+  assert.equal((await item()).stock, 1)
+  const next = await user('payments', order('payos'))
+  await user('payos/webhook', await gateway.event(p.code))
+  await user('orders/' + p.orderId + '/delivery', null, 409)
+  await user('payos/webhook', await gateway.event(next.code))
+  assert.equal((await user('orders/' + next.orderId + '/delivery')).items[0].values[0], line)
+  assert.equal((await db.one('delivery_units')).order_id, next.orderId)
+})
+
+test('mixed wallet order releases codes immediately and sends only the chosen upgrade emails to the admin', async (t) => {
+  const { user, admin, gateway, item, db } = await deliveryShop(t, ['EXAMPLE-UNIT-A'])
+  const p = await user('payments', topup(300000))
+  await user('payos/webhook', await gateway.event(p.code))
+  const data = {
+    ...order(),
+    cart: { 0: 1, 1: 2 },
+    amount: 227000,
+    modes: { 0: 'auto', 1: 'manual' },
+    recipients: { 1: ['one@example.org', 'two@example.org'] },
+  }
+  await user('payments', { ...data, recipients: { 1: ['bad', 'test@example.org'] } }, 400)
+  await user('payments', { ...data, recipients: {} }, 400)
+  await user('payments', { ...data, modes: { 0: 'manual', 1: 'manual' } }, 409)
+  assert.equal((await item()).stock, 1)
+  const paid = await user('payments', data)
+  assert.equal(paid.balance, 73000)
+  assert.equal(paid.instant, true)
+  const url = 'orders/' + paid.orderId + '/delivery'
+  const result = await user(url)
+  assert.equal(result.items[0].values[0], 'EXAMPLE-UNIT-A')
+  assert.deepEqual(result.items[1].emails, data.recipients[1])
+  assert.equal(result.items[1].complete, false)
+  const orders = (await admin('admin/dashboard')).orders
+  assert.deepEqual(orders[0].items[1].recipients, data.recipients[1])
+  await user('payments', { ...data, recipients: { 1: ['other@example.org', 'two@example.org'] } }, 409)
+  await admin('admin/orders/' + paid.orderId + '/complete', {})
+  assert.equal((await user(url)).items[1].complete, true)
+  assert.equal((await user('payments', data)).code, paid.code)
+  assert.equal((await db.rows('delivery_units')).length, 1)
+})
+
+test('concurrent checkouts receive distinct units and cannot overdraw the automatic pool', async (t) => {
+  const codes = [randomUUID(), randomUUID()]
+  const { user, gateway, item } = await deliveryShop(t, codes)
+  const results = await Promise.all([1, 2, 3].map(() => user('payments', order('payos'), [200, 409])))
+  assert.equal(results.filter((p) => p.error).length, 1)
+  const assigned = []
+  for (const p of results.filter((p) => p.code)) {
+    await user('payos/webhook', await gateway.event(p.code))
+    assigned.push((await user('orders/' + p.orderId + '/delivery')).items[0].values[0])
+  }
+  assert.deepEqual(assigned.sort(), codes.sort())
+  assert.equal((await item()).stock, 0)
+})

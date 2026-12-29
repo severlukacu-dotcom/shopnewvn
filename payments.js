@@ -3,6 +3,7 @@ const { PayOS } = require('@payos/node')
 const QRCode = require('qrcode')
 const { ShopError } = require('./database')
 const { customer, limit } = require('./auth')
+const { recipients } = require('./delivery')
 
 const keyNames = ['PAYOS_CLIENT_ID', 'PAYOS_API_KEY', 'PAYOS_CHECKSUM_KEY']
 
@@ -34,7 +35,7 @@ function payosConfig(env) {
   }
 }
 
-function quote(data, products) {
+function quote(data, products, email) {
   if (data.kind === 'topup') {
     if (
       data.method !== 'payos' ||
@@ -59,7 +60,10 @@ function quote(data, products) {
     if (!/^(0|[1-9]\d*)$/.test(id) || !products[id] || !Number.isInteger(q) || q < 1 || q > 20) {
       throw new ShopError(400, 'Sản phẩm hoặc số lượng không hợp lệ.')
     }
-    return { ...products[id], q }
+    const item = { ...products[id], q }
+    if (data.modes && data.modes[id] !== item.delivery)
+      throw new ShopError(409, 'Cách giao hàng đã thay đổi. Vui lòng kiểm tra lại.')
+    return { ...item, recipients: recipients(data, item, email) }
   })
   if (!items.length) throw new ShopError(400, 'Giỏ hàng đang trống.')
   const amount = items.reduce((sum, p) => sum + p.price * p.q, 0)
@@ -85,7 +89,7 @@ function payments(db, settings, catalog) {
     if (status !== 'review' && status !== 'paid' && !['pending', 'creating'].includes(p.status)) return
     const now = Date.now()
     if (p.order_id) {
-      const state = {
+      let state = {
         paid: 'Đã thanh toán',
         cancelled: 'Đã hủy',
         expired: 'Đã hết hạn',
@@ -94,7 +98,9 @@ function payments(db, settings, catalog) {
       }[status]
       if (p.held && status !== 'review') {
         const order = await tx.one('orders', { id: p.order_id })
-        await catalog.adjust(tx, JSON.parse(order.items), status === 'paid' ? 'sell' : 'release')
+        const items = JSON.parse(order.items)
+        await catalog.adjust(tx, items, status === 'paid' ? 'sell' : 'release', p.order_id)
+        if (status === 'paid' && items.every((item) => item.delivery === 'auto')) state = 'Hoàn tất'
       }
       await tx.update('orders', { id: p.order_id }, { state })
     }
@@ -125,7 +131,12 @@ function payments(db, settings, catalog) {
           ? data.kind === 'order' &&
             data.cart &&
             Object.keys(data.cart).length === previous.length &&
-            previous.every((p) => data.cart[p.id] === p.q)
+            previous.every(
+              (p) =>
+                data.cart[p.id] === p.q &&
+                (!p.recipients ||
+                  JSON.stringify(p.recipients) === JSON.stringify(recipients(data, p, email))),
+            )
           : data.kind === 'topup'
         if (old.amount !== data.amount || old.method !== method || !matches) {
           throw new ShopError(409, 'Yêu cầu đã được sử dụng cho giao dịch khác.')
@@ -135,6 +146,7 @@ function payments(db, settings, catalog) {
       const { amount, items } = quote(
         data,
         Object.fromEntries((await catalog.list(false, tx)).map((p) => [p.id, p])),
+        email,
       )
       if (method === 'payos' && !settings.enabled())
         throw new ShopError(503, 'Cửa hàng chưa kết nối payOS. Vui lòng quay lại sau.')
@@ -145,7 +157,7 @@ function payments(db, settings, catalog) {
       const now = Date.now()
       const orderId = items ? randomUUID() : null
       if (items) {
-        await catalog.adjust(tx, items, 'hold')
+        await catalog.adjust(tx, items, 'hold', orderId)
         await tx.insert('orders', {
           id: orderId,
           email,
@@ -229,8 +241,13 @@ function payments(db, settings, catalog) {
 
   async function present(p) {
     const { code, order_id, method, amount, status, created, paid_at } = p
+    const received =
+      order_id && status === 'paid'
+        ? JSON.parse((await db.one('orders', { id: order_id })).items).some((p) => p.delivery === 'auto')
+        : false
     return {
       code,
+      instant: !!received,
       orderId: order_id,
       method,
       amount,

@@ -23,11 +23,20 @@ Khi đổi email hoặc mật khẩu, ứng dụng cập nhật cùng một tài
 
 ## Quản lý sản phẩm
 
-Trong **Sản phẩm**, chọn **Thêm sản phẩm** hoặc **Sửa**. Danh mục bán thật khởi tạo với số lượng 0. Nhập **Số lượng có sẵn** trước khi bán. Giá mới chỉ áp dụng cho các đơn mới.
+Trong **Sản phẩm**, chọn **Thêm sản phẩm** hoặc **Sửa**. Danh mục bán thật khởi tạo với số lượng 0. Chọn cách giao và nhập hàng trước khi bán. Giá mới chỉ áp dụng cho các đơn mới.
 
 - **Khóa** giữ nguyên số lượng và trang sản phẩm nhưng ngăn đặt đơn mới. **Mở khóa** cho phép mua khi còn hàng.
-- **Đặt hết hàng** đặt số lượng về 0 sau khi bấm lưu. Bỏ chọn **Hiện trên cửa hàng** để ẩn hẳn sản phẩm.
+- Với gói theo email, **Đặt hết hàng** đặt số lượng về 0 sau khi bấm lưu. Gói tự động báo hết hàng khi kho không còn dòng nào khả dụng. Bỏ chọn **Hiện trên cửa hàng** để ẩn hẳn sản phẩm.
 - **Đang giữ** là số lượng đã dành cho đơn chờ thanh toán, không nằm trong số lượng có sẵn. Tồn kho được giữ khi tạo đơn và được hoàn lại sau khi tạo liên kết thất bại hoặc khi payOS xác nhận hủy, hết hạn hay thất bại. Chuyển tiền muộn sau khi trả hàng về kho phải được đối soát thủ công. Dùng **Khóa** nếu cần ngừng bán cả khi đơn cũ được trả hàng về kho.
+
+## Giao gói Pro
+
+Vào **Sản phẩm → Sửa → Cách giao gói Pro** để chọn riêng cho từng sản phẩm. Các sản phẩm có từ trước mặc định nâng cấp theo email. Đơn đã đặt giữ nguyên cách giao. Chờ xử lý hết đơn đang giữ hàng trước khi đổi cách giao của sản phẩm.
+
+- **Giao tự động từ kho**. Trong **Nhập thêm vào kho**, dán mỗi dòng một mã kích hoạt, liên kết mời hoặc thông tin tài khoản được phép phân phối. Mỗi lô tối đa 50 dòng, mỗi dòng tối đa 1.500 ký tự. Nếu có dòng trùng với kho hoặc lặp trong lô, toàn bộ lần nhập bị từ chối. Tồn kho được tính từ các dòng chưa bán và chưa giữ. Khi chuyển sang giao theo email, hàng tự động còn lại được giữ riêng cho tới khi bật lại. Máy chủ mã hóa nội dung trước khi lưu và không hiển thị lại trong trang quản trị. Sao lưu và giữ nguyên `PROMART_CONFIG_KEY` để mở kho và các đơn đã giao.
+- **Nâng cấp thủ công theo email**. Nhập **Số lượng có sẵn** theo số gói bạn có thể cấp. Khách điền một email cho mỗi gói khi thanh toán. Mở **Đơn hàng** trong trang quản trị, kiểm tra đơn đã thanh toán, cấp quyền tại nhà cung cấp cho tất cả email trong đơn rồi bấm **Đã nâng cấp**. Nút này chỉ cập nhật trạng thái. Không yêu cầu khách cung cấp mật khẩu hay OTP.
+
+Sau khi ví đã trừ tiền hoặc máy chủ xác minh thanh toán với payOS, người mua mở **Đơn hàng của tôi** và chọn **Nhận gói Pro** để sao chép nội dung đã cấp từ kho. Với đơn chỉ nâng cấp theo email, chọn **Xem trạng thái nâng cấp**. Đơn có cả hai loại hiển thị phần giao tự động ngay trong lúc chờ nâng cấp. Khách có thể mở lại để xem cùng nội dung. Nạp ví xong vẫn cần xác nhận mua hàng.
 
 ## Chạy cửa hàng
 
@@ -78,7 +87,7 @@ Khi một trong ba biến có giá trị khác `UNSET` hoặc chuỗi rỗng, c�
 - Máy chủ tính giá từ cơ sở dữ liệu. `products.js` chỉ dùng để tạo danh mục ban đầu khi bảng trống. Mỗi yêu cầu thanh toán có mã riêng để gửi lại an toàn. Ví được tính bằng tổng các bút toán. Trừ tiền và tạo đơn diễn ra trong cùng một giao dịch dữ liệu.
 - Chỉ cập nhật tiền khi SDK xác minh dữ liệu webhook hoặc phản hồi tra cứu từ payOS khớp mã, liên kết và số tiền. Tham số trên URL quay về không phải bằng chứng đã thanh toán.
 - Nếu khách đã chuyển tiền nhưng chưa thấy cập nhật, dùng **Kiểm tra thanh toán** hoặc **Đối soát** trong trang quản trị. Không yêu cầu khách chuyển lần nữa. Giao dịch thiếu, thừa hoặc đến muộn có thể cần kiểm tra thủ công với payOS và ngân hàng. Không có chức năng tự động hoàn tiền hay rút tiền.
-- Chỉ chọn **Đã giao** sau khi đã cấp quyền sử dụng cho khách. Giao sản phẩm hiện là bước thủ công. Trước khi mở bán cần xác minh quyền phân phối, thông tin hỗ trợ, giá, chính sách và có quy trình khôi phục tài khoản, đối soát, hoàn tiền và sao lưu.
+- Trước khi mở bán cần xác minh quyền phân phối, thông tin hỗ trợ, giá, chính sách và có quy trình khôi phục tài khoản, đối soát, hoàn tiền và sao lưu.
 
 ## Kiểm thử
 

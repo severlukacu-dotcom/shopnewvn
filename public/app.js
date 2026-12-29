@@ -31,6 +31,7 @@ let hidden = localStorage.hideBalance === 'true'
 let pollTimer
 let authNext
 let checkoutItems
+let deliveryEmails = {}
 let fromCart
 let submitting = false
 let currentCode
@@ -98,6 +99,7 @@ function render() {
       <button class="product-name" data-do="detail" data-id="${p.id}">${escapeText(p.name)}</button>
       <small class="product-meta"><span>${icon('clock-3')} ${p.months} tháng</span>${stockLabel(p)}</small>
       ${price(p)}
+      <div class="deliver-label">${icon(p.delivery === 'auto' ? 'zap' : 'mail')}${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</div>
       <div class="buy-row">
         ${
           available(p)
@@ -126,7 +128,10 @@ function clearView() {
   }
 }
 modal.onclose = () => {
-  if (!modal.open) clearView()
+  if (!modal.open) {
+    clearView()
+    if (modal.querySelector('.receipt')) modal.replaceChildren()
+  }
 }
 function show(title, body) {
   clearView()
@@ -141,6 +146,7 @@ function detail(i) {
     escapeText(p.name),
     `${cover(p)}<p>${escapeText(p.desc)}</p><div class="row">Gói ${p.months} tháng ${price(p)}</div>
     ${stockLabel(p)}
+    <small class="delivery-note">${p.delivery === 'auto' ? 'Sau khi thanh toán, mở Đơn hàng → Nhận gói Pro để lấy nội dung từ kho.' : 'Nhập email tài khoản cần nâng cấp khi thanh toán. Cửa hàng sẽ kích hoạt thủ công và cập nhật trạng thái đơn.'}</small>
     ${
       available(p)
         ? `<button class="primary" data-do="buy" data-id="${i}">${icon('zap')} Mua ngay</button>
@@ -206,8 +212,9 @@ function basket() {
       : '<p>Giỏ hàng đang trống.</p><button class="primary" data-do="browse">Chọn sản phẩm</button>',
   )
 }
-function checkout(items, cartOrder) {
+function checkout(items, cartOrder, resume = false) {
   if (!shop.email) return login(() => checkout(items, cartOrder))
+  if (!resume) deliveryEmails = {}
   if (
     !Object.keys(items || {}).length ||
     Object.entries(items).some(([id, q]) => q > available(shop.products.find((p) => p.id === +id)))
@@ -219,11 +226,34 @@ function checkout(items, cartOrder) {
   fromCart = cartOrder
   const amount = total(items)
   const enough = shop.balance >= amount
+  const selected = shop.products.filter((p) => items[p.id])
+  const manual = selected.filter((p) => p.delivery !== 'auto')
+  const instant = selected.filter((p) => p.delivery === 'auto')
+  const modes = Object.fromEntries(selected.map((p) => [p.id, p.delivery]))
   show(
     'Thanh toán',
     `${lines(items, false)}
     <hr><div class="row">Tổng thanh toán<b class="price">${money(amount)}</b></div>
     <form id="checkout">
+      ${instant.length ? `<div class="delivery-note"><b>${icon('zap')} Nhận ngay sau thanh toán</b>${instant.map((p) => escapeText(p.name)).join(', ')} · Mở Đơn hàng → Nhận gói Pro.</div>` : ''}
+      ${
+        manual.length
+          ? `<div class="delivery-note">
+        <b>${icon('mail')} Email cần nâng cấp</b>
+        <small>Cửa hàng sẽ nâng cấp thủ công cho từng email. Không gửi mật khẩu hoặc mã OTP.</small>
+        ${manual
+          .map((p) =>
+            Array.from(
+              { length: items[p.id] },
+              (_, index) => `<label>${escapeText(p.name)}${items[p.id] > 1 ? ' · Gói ' + (index + 1) : ''}
+          <input type="email" name="email-${p.id}" required maxlength="254" autocomplete="off" value="${escapeText(deliveryEmails[p.id]?.[index] ?? (index ? '' : shop.email))}">
+        </label>`,
+            ).join(''),
+          )
+          .join('')}
+      </div>`
+          : ''
+      }
       <b>Phương thức thanh toán</b>
       <label class="choice">${icon('wallet')}<span>Ví ProMart<small>Số dư · ${money(shop.balance)}</small></span>
         <input type="radio" name="method" value="wallet" ${enough ? 'checked' : ''}></label>
@@ -259,8 +289,15 @@ function checkout(items, cartOrder) {
   form.onsubmit = (e) => {
     e.preventDefault()
     const method = form.elements.method.value
+    const values = new FormData(form)
+    deliveryEmails = Object.fromEntries(
+      manual.map((p) => [p.id, values.getAll('email-' + p.id).map((s) => s.trim())]),
+    )
     if (method === 'wallet' && !enough) return topup(Math.max(10000, amount - shop.balance), true)
-    submitPayment({ kind: 'order', cart: checkoutItems, method, amount }, cartOrder)
+    submitPayment(
+      { kind: 'order', cart: checkoutItems, method, amount, recipients: deliveryEmails, modes },
+      cartOrder,
+    )
   }
 }
 function topup(amount = 100000, resume = false) {
@@ -314,7 +351,11 @@ async function submitPayment(data, cartOrder, resume = false) {
       }
       localStorage.cart = JSON.stringify(cart)
     }
-    if (resume) sessionStorage.setItem('resume:' + p.code, JSON.stringify({ items: checkoutItems, fromCart }))
+    if (resume)
+      sessionStorage.setItem(
+        'resume:' + p.code,
+        JSON.stringify({ items: checkoutItems, fromCart, deliveryEmails }),
+      )
     paymentView(p)
   } catch (err) {
     if (err.status === 409 || err.status === 400) {
@@ -341,6 +382,7 @@ function paymentView(p) {
   const resume = sessionStorage.getItem('resume:' + p.code)
   if (resume) {
     const info = JSON.parse(resume)
+    deliveryEmails = info.deliveryEmails || {}
     checkoutItems = info.items
     fromCart = info.fromCart
   }
@@ -377,7 +419,8 @@ function paymentView(p) {
     ${p.status === 'review' ? '<p>Khoản tiền cần được đối soát. Vui lòng giữ biên lai và không chuyển thêm.</p>' : ''}
     ${['pending', 'review'].includes(p.status) ? '<button class="outline" data-do="check">Kiểm tra thanh toán</button>' : ''}
     ${p.status === 'pending' ? '<button data-do="cancel">Hủy yêu cầu</button>' : ''}
-    ${paid ? `<p class="center">${isOrder ? 'Đơn hàng đã được ghi nhận và đang chờ giao.' : 'Số dư mới · ' + money(p.balance)}</p>` : ''}
+    ${paid ? `<p class="center">${isOrder ? (p.instant ? 'Gói giao tự động đã sẵn sàng.' : 'Cửa hàng đã nhận yêu cầu nâng cấp theo email.') : 'Số dư mới · ' + money(p.balance)}</p>` : ''}
+    ${isOrder && paid ? receiptButton(p.orderId, p.instant) : ''}
     ${resume && paid ? '<button class="primary" data-do="resume">Tiếp tục thanh toán</button>' : ''}
     <button data-do="${isOrder ? 'orders' : 'wallet'}">${isOrder ? 'Xem đơn hàng' : 'Lịch sử ví'}</button>`,
   )
@@ -432,6 +475,53 @@ async function wallet() {
     }`,
   )
 }
+function receiptButton(id, instant) {
+  return `<button class="primary receipt-btn" data-do="receive" data-id="${escapeText(id)}">${icon(instant ? 'package-open' : 'mail-check')}${instant ? 'Nhận gói Pro' : 'Xem trạng thái nâng cấp'}</button>`
+}
+async function receive(id) {
+  const result = await api('orders/' + encodeURIComponent(id) + '/delivery')
+  if (!modal.open) return
+  show(
+    'Gói Pro của bạn',
+    `
+    <small>Đơn hàng #${result.code}</small>
+    ${result.items
+      .map(
+        (p) => `<div class="delivery-note receipt">
+      <b>${escapeText(p.name)} · ${p.months} tháng</b>
+      ${
+        p.delivery === 'auto'
+          ? `
+        ${badge('paid', 'Đã giao tự động')}
+        <small>Giữ kín nội dung bên dưới. Bạn có thể xem lại trong Đơn hàng.</small>
+        ${p.values
+          .map(
+            (v, i) => `<div class="receipt-line">
+          <span>Gói ${i + 1}</span><code>${escapeText(v)}</code>
+          <button class="outline copy-unit" type="button">${icon('copy')} Sao chép</button>
+        </div>`,
+          )
+          .join('')}`
+          : `
+        ${p.complete ? badge('paid', 'Đã nâng cấp') : badge('pending', 'Chờ cửa hàng nâng cấp')}
+        ${p.emails.map((v) => `<span class="break">${escapeText(v)}</span>`).join('')}
+        <small>${p.complete ? 'Đăng nhập dịch vụ bằng email trên để kiểm tra quyền Pro.' : 'Cửa hàng sẽ cập nhật trạng thái tại đây sau khi nâng cấp. Kiểm tra cả hộp thư nếu dịch vụ yêu cầu nhận lời mời.'}</small>`
+      }
+    </div>`,
+      )
+      .join('')}
+    <button class="outline" data-do="orders">Đơn hàng của tôi</button>`,
+  )
+  for (const b of modal.querySelectorAll('.copy-unit'))
+    b.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(b.previousElementSibling.textContent)
+        notify('Đã sao chép.')
+      } catch {
+        notify('Hãy chọn nội dung trong khung để sao chép.')
+      }
+    }
+}
 async function orders() {
   if (!shop.email) return login(orders)
   const list = await api('orders')
@@ -446,6 +536,14 @@ async function orders() {
     <div class="row"><b>${money(o.total)}</b>
     ${o.code ? `<button class="outline" data-do="payment" data-id="${o.code}">${o.status === 'pending' ? 'Thanh toán' : 'Giao dịch'}</button>` : ''}
     ${o.state === 'Chờ xác nhận' ? `<button data-do="legacy" data-id="${o.id}">Hủy đơn</button>` : ''}</div>
+    ${
+      o.status === 'paid'
+        ? receiptButton(
+            o.id,
+            o.items.some((item) => item.delivery === 'auto'),
+          )
+        : ''
+    }
     </div>`,
       )
       .join('') ||
@@ -458,6 +556,7 @@ function help() {
     `<b>1. Chọn sản phẩm</b><small>Chọn Mua ngay hoặc thêm vào giỏ. Đăng nhập bằng tài khoản ProMart của bạn.</small>
     <b>2. Chọn phương thức thanh toán</b><small>Dùng số dư ví hoặc quét VietQR qua payOS. Bạn cũng có thể nạp ví trước để mua nhanh. Không cung cấp mật khẩu ngân hàng cho cửa hàng.</small>
     <b>3. Kiểm tra kết quả</b><small>Mở Đơn hàng hoặc Lịch sử ví. Nếu đã chuyển tiền, chọn Kiểm tra thanh toán và giữ lại biên lai. Không thanh toán lại.</small>
+    <b>4. Nhận gói Pro</b><small>Vào Đơn hàng → Nhận gói Pro để lấy hàng tự động. Với gói nâng cấp theo email, mở Xem trạng thái nâng cấp để theo dõi.</small>
     <button class="primary" data-do="browse">Xem sản phẩm</button>`,
   )
 }
@@ -466,6 +565,7 @@ const actions = {
   help,
   account,
   orders,
+  receive,
   wallet,
   cart: basket,
   register: () => login(authNext, true),
@@ -504,7 +604,7 @@ const actions = {
   minus: (i) => change(i, -1),
   buy: (i) => checkout({ [i]: 1 }, false),
   checkout: () => checkout(cart, true),
-  resume: () => checkout(checkoutItems, fromCart),
+  resume: () => checkout(checkoutItems, fromCart, true),
   topup: () => topup(),
   amount: (i) => {
     const form = $('#topup')

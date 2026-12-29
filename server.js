@@ -1,5 +1,6 @@
 const express = require('express')
 const catalog = require('./catalog')
+const { delivery } = require('./delivery')
 const settings = require('./settings')
 const { connect, ShopError } = require('./database')
 const { installAuth, customer, limit, syncAdmin } = require('./auth')
@@ -8,7 +9,8 @@ const { payments, payosConfig } = require('./payments')
 async function createApp(db, gateway, env = process.env) {
   if (gateway === undefined) gateway = payosConfig(env)
   const config = await settings(db, gateway, env)
-  const products = await catalog(db, env.NODE_ENV === 'production' && !config.demo ? 0 : 10)
+  const fulfillment = await delivery(db, env.PROMART_CONFIG_KEY)
+  const products = await catalog(db, fulfillment, env.NODE_ENV === 'production' && !config.demo ? 0 : 10)
   await syncAdmin(db, env)
   const app = express()
   app.disable('x-powered-by')
@@ -35,6 +37,8 @@ async function createApp(db, gateway, env = process.env) {
   app.use('/icons', express.static(__dirname + '/node_modules/simple-icons/icons'))
   app.use('/fonts', express.static(__dirname + '/node_modules/@fontsource/be-vietnam-pro'))
   app.get('/lucide.js', (req, res) => res.sendFile(__dirname + '/node_modules/lucide/dist/umd/lucide.min.js'))
+  // An inventory batch can contain 50 lines of 1,500 UTF-8 characters each.
+  app.use('/api/admin/products', express.json({ limit: '256kb' }))
   app.use('/api', express.json({ limit: '16kb' }), (req, res, next) => {
     res.set('Cache-Control', 'no-store')
     if (req.method === 'POST') {
@@ -90,6 +94,7 @@ async function createApp(db, gateway, env = process.env) {
     )
     res.json({ balance: await db.balance(req.email), history })
   })
+  app.get('/api/orders/:id/delivery', customer, limit(40), fulfillment.receive)
   app.get('/api/orders', customer, async (req, res) => {
     const filter = { email: req.email }
     res.json(await orders(filter, await transactions(filter)))
