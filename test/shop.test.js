@@ -30,7 +30,8 @@ async function shop(t, gateway = bank(), env = {}) {
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(async () => {
-    server.close()
+    await new Promise((resolve) => server.close(resolve))
+    await app.locals.flushAudit()
     await db.close()
     if (!sql) {
       const { MongoClient } = require('mongodb')
@@ -60,7 +61,17 @@ async function shop(t, gateway = bank(), env = {}) {
   }
   const user = browser()
   await user('auth', { ...customer, register: true })
-  return { db, sql, name, gateway, user, browser, sweep: app.locals.sweep, url }
+  return {
+    db,
+    sql,
+    name,
+    gateway,
+    user,
+    browser,
+    sweep: app.locals.sweep,
+    flushAudit: app.locals.flushAudit,
+    url,
+  }
 }
 
 test('payOS is disabled without full HTTPS configuration, and the wallet cannot be funded by the client', async (t) => {
@@ -1543,4 +1554,29 @@ test('system checks require owner, only read a signed payment and never send ema
   assert.equal(gateway.links.size, 1)
   assert.equal((await user('payments/' + payment.code)).status, 'pending')
   assert.equal((await db.rows('outbox')).length, 0)
+})
+
+test('admin audit flush waits for the final HTTP status to be persisted', async (t) => {
+  const { db, browser, flushAudit } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const realInsert = db.insert.bind(db)
+  const gate = Promise.withResolvers()
+  t.mock.method(db, 'insert', async (table, row) => {
+    if (table === 'audit' && row.action.startsWith('/campaigns')) await gate.promise
+    return realInsert(table, row)
+  })
+  try {
+    await admin('admin/campaigns', {}, 400)
+    let flushed = false
+    const pending = flushAudit().then(() => {
+      flushed = true
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(flushed, false)
+    gate.resolve()
+    await pending
+    assert.ok((await db.rows('audit')).some((row) => row.action === '/campaigns · 400'))
+  } finally {
+    gate.resolve()
+  }
 })

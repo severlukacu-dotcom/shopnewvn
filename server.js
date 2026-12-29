@@ -206,6 +206,10 @@ async function createApp(db, gateway, env = process.env) {
     if (!changed) throw new ShopError(409, 'Không thể hủy đơn này.')
     res.json({})
   })
+  // Admin requests log their final HTTP status after the response. Drain pending
+  // writes on graceful shutdown, before closing the MongoDB connection.
+  const auditWrites = new Set()
+  app.locals.flushAudit = () => Promise.all(auditWrites)
   app.use('/api/admin', (req, res, next) => {
     if (!req.admin) throw new ShopError(401, 'Vui lòng đăng nhập quản trị.')
     const common = ['/dashboard', '/factor'].includes(req.path)
@@ -220,11 +224,13 @@ async function createApp(db, gateway, env = process.env) {
       const label =
         req.path.slice(0, 110) +
         (typeof req.body?.email === 'string' ? ' · ' + req.body.email.slice(0, 254) : '')
-      res.on('finish', () =>
-        audit(db, req.admin, label + ' · ' + res.statusCode).catch(() =>
+      res.once('finish', () => {
+        const write = audit(db, req.admin, label + ' · ' + res.statusCode).catch(() =>
           console.warn('Không lưu được nhật ký.'),
-        ),
-      )
+        )
+        auditWrites.add(write)
+        write.finally(() => auditWrites.delete(write))
+      })
     }
     next()
   })
@@ -330,7 +336,10 @@ async function start() {
     sweep()
     process.once('SIGTERM', () => {
       clearInterval(timer)
-      server.close(() => db.close())
+      server.close(async () => {
+        await app.locals.flushAudit()
+        await db.close()
+      })
     })
   } catch (err) {
     await db.close()
