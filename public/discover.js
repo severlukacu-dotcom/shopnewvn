@@ -103,8 +103,23 @@ function bindSuggestions() {
 async function loadGallery(p) {
   const gallery = $('#mediaGallery'),
     area = $('#productVideo')
-  const { images, video } = await api('media/' + p.id)
+  const { images, video, spec } = await api('media/' + p.id)
   if (!gallery.isConnected) return
+  const panel = $('#productSpec')
+  showSpec(panel, spec)
+  if (spec) {
+    const jump = $('#specJump')
+    jump.hidden = false
+    jump.textContent =
+      (spec.kind === 'table' ? 'Xem ' + spec.rows.length + ' tính năng' : 'Xem mô tả chi tiết') + ' ↓'
+    jump.onclick = () => {
+      const expand = panel.querySelector('.spec-toggle[aria-expanded="false"]')
+      if (expand) expand.click()
+      panel.tabIndex = -1
+      panel.focus({ preventScroll: true })
+      panel.scrollIntoView({ block: 'start' })
+    }
+  }
   if (images.length) {
     gallery.innerHTML = `<img class="gallery-main" src="${images[0]}" alt="${escapeText(p.name)}"><div class="thumbs">${images.length > 1 ? images.map((url, i) => `<button aria-label="Ảnh ${i + 1}" aria-pressed="${i === 0}"><img src="${url}" alt=""></button>`).join('') : ''}</div>`
     for (const node of gallery.querySelectorAll('button'))

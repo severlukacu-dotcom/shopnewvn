@@ -119,7 +119,7 @@ async function mongo(uri, name) {
       async mediaInfo() {
         return db
           .collection('media')
-          .find({}, { session, projection: { _id: 0, id: 1, video: 1, count: 1 } })
+          .find({}, { session, projection: { _id: 0, id: 1, video: 1, count: 1, spec_kind: 1 } })
           .toArray()
       },
       async soldItems(email) {

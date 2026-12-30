@@ -252,7 +252,7 @@ function detail(i) {
   if (!p) return notify('Sản phẩm chưa mở bán.')
   show(
     escapeText(p.name),
-    `<div id="mediaGallery">${cover(p)}</div><p>${escapeText(p.desc)}</p><div class="row">Gói ${p.months} tháng ${price(p)}</div>
+    `<div id="mediaGallery">${cover(p)}</div><p class="short-copy">${escapeText(p.desc)}</p><button id="specJump" type="button" hidden></button><div class="row">Gói ${p.months} tháng ${price(p)}</div>
     ${stockLabel(p)}${salesInfo(p)}${choices(p)}
     ${conditions(p)}
     <a class="legal-link" href="/chinh-sach#ban-quyen" target="_blank" rel="noopener">Quyền sử dụng, đổi trả và hỗ trợ</a>
@@ -265,6 +265,7 @@ function detail(i) {
           ? `<button class="primary" data-do="watch" data-id="${p.id}">${icon('bell-plus')}Báo qua email khi có hàng</button>`
           : '<small>Sản phẩm hiện chưa thể đặt mua.</small>'
     }<button class="outline" data-do="compare" data-id="${p.id}">${icon('columns-2')}So sánh gói</button>
+    <div id="productSpec" hidden></div>
     <div id="productVideo"></div><details class="ratings"><summary>Đánh giá đã xác minh (${p.votes})</summary><div id="reviewList"></div></details>`,
   )
   saleClock()

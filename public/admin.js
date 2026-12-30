@@ -525,13 +525,16 @@ function editProduct(p) {
     <label>Liên kết video<input name="video" type="url" maxlength="1200" placeholder="https://.../video.mp4" value="${escapeText(data.media?.[p?.id]?.video || '')}"></label>
     <small>Dùng liên kết HTTPS trực tiếp đến MP4 hoặc WebM. Khi bỏ trống, trang hiển thị video hướng dẫn mua hàng. Chỉ sử dụng nội dung bạn có quyền phân phối.</small>
     </details>
-    <label>Mô tả<textarea name="desc"  required maxlength="1000" rows="3" placeholder="Quyền lợi và điều kiện sử dụng">${escapeText(p?.desc || '')}</textarea></label>
+    <label>Mô tả ngắn<textarea name="desc" required maxlength="1000" rows="3" placeholder="Quyền lợi và điều kiện sử dụng">${escapeText(p?.desc || '')}</textarea></label>
+    ${specEditorMarkup()}
     <label>Điều kiện cấp phép và sử dụng<textarea name="license" rows="3" maxlength="800" placeholder="Nguồn cấp, đối tượng, khu vực, giới hạn thiết bị và hướng dẫn kích hoạt">${escapeText(p?.license || '')}</textarea></label>
     <label id="leadLabel">Thời gian nâng cấp dự kiến<input name="lead" maxlength="100" value="${escapeText(p?.lead || '')}" placeholder="Nhập thời gian bạn có thể thực hiện"></label>
     <div class="hint">Chỉ bán sản phẩm có quyền phân phối. Không đưa mã kích hoạt hoặc mật khẩu vào các trường công khai. <a class="legal-link" target="_blank" rel="noopener" href="/chinh-sach#ban-quyen">Xem điều khoản bản quyền</a></div>
     <small>Để trống giá gốc nếu không giảm giá. Các đơn đã tạo giữ nguyên giá khi đặt.</small>`,
     p ? 'Lưu thay đổi' : 'Thêm sản phẩm',
     async (f) => {
+      const spec = readSpec()
+      if (!f.desc.trim() && !form.elements.desc.required) f.desc = 'Xem thông tin chi tiết bên dưới.'
       const files = Array.from($('#productPhotos').files)
       if (files.length > 3) throw Object.assign(Error('Chọn tối đa 3 ảnh.'), { status: 400 })
       const images = files.length
@@ -541,7 +544,7 @@ function editProduct(p) {
           : undefined
       await api('admin/products' + (p ? '/' + p.id : ''), {
         ...f,
-        media: { images, video: f.video.trim() },
+        media: { images, video: f.video.trim(), spec },
         ...extraValues(f),
         price: +f.price,
         old: f.old ? +f.old : null,
@@ -556,6 +559,7 @@ function editProduct(p) {
     },
   )
   const form = editor.querySelector('form')
+  const readSpec = bindSpecEditor(form, p, data.media?.[p?.id]?.specKind)
   $('#productPhotos').onchange = async (e) => {
     const node = $('#photoPreviews')
     const files = Array.from(e.target.files)

@@ -62,6 +62,12 @@ async function createApp(db, gateway, env = process.env) {
   app.use(express.static(__dirname + '/public'))
   app.use('/icons', express.static(__dirname + '/node_modules/simple-icons/icons'))
   app.use('/fonts', express.static(__dirname + '/node_modules/@fontsource/be-vietnam-pro'))
+  app.get('/csv-reader.js', (_, res) => res.sendFile(__dirname + '/node_modules/papaparse/papaparse.min.js'))
+  const pdf = __dirname + '/node_modules/pdfjs-dist/'
+  for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs', 'pdf.renderer.min.mjs']) {
+    app.get('/pdf/' + file, (_, res) => res.sendFile(pdf + 'legacy/build/' + file))
+  }
+  for (const dir of ['cmaps', 'standard_fonts', 'wasm']) app.use('/pdf/' + dir, express.static(pdf + dir))
   app.get('/webauthn.js', (_, res) =>
     res.sendFile(__dirname + '/node_modules/@simplewebauthn/browser/dist/bundle/index.umd.min.js'),
   )
@@ -200,7 +206,11 @@ async function createApp(db, gateway, env = process.env) {
     )
       throw new ShopError(404, 'Sản phẩm chưa mở bán.')
     const media = await db.one('media', { id })
-    res.json({ images: media ? JSON.parse(media.images) : [], video: media?.video || '' })
+    res.json({
+      images: media ? JSON.parse(media.images) : [],
+      video: media?.video || '',
+      spec: media?.spec ? JSON.parse(media.spec) : null,
+    })
   })
   app.get('/api/shop', async (req, res) => {
     const [{ maintenance }, items, balance, programs, gift] = await Promise.all([
@@ -356,7 +366,7 @@ async function createApp(db, gateway, env = process.env) {
       media: Object.fromEntries(
         (req.role === 'support' ? [] : await db.mediaInfo()).map((m) => [
           m.id,
-          { count: m.count, video: m.video },
+          { count: m.count, video: m.video, specKind: m.spec_kind || null },
         ]),
       ),
       products: items,

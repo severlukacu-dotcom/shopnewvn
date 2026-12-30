@@ -1956,3 +1956,76 @@ test('old SQLite positive-only payments migrate with intact wallet history and r
     migrated.close()
   }
 })
+
+test('descriptions are scoped to each product, preserved during price and media edits and removable', async (t) => {
+  const { db, user, browser } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  const spec = {
+    kind: 'table',
+    rows: [
+      ['Bộ nhớ', 'Dung lượng dùng chung'],
+      ['Thiết bị', 'Điện thoại, máy tính'],
+    ],
+  }
+  const p = await item()
+  await user('admin/products/0', null, 401)
+  await user('admin/products/0', { ...p, media: { spec, video: '' } }, 401)
+  await save(p, { media: { spec, video: '' } })
+  assert.deepEqual((await user('media/0')).spec, spec)
+  assert.deepEqual((await admin('admin/products/0')).spec, spec)
+  assert.equal((await user('media/1')).spec, null)
+  assert.equal((await admin('admin/dashboard')).media[0].specKind, 'table')
+  assert.ok(!JSON.stringify(await user('shop')).includes('Dung lượng dùng chung'))
+  await save(p, { media: { video: '', spec: null } }, 409)
+  await save(await item(), { price: 100000, media: { video: 'https://example.org/clip.mp4' } })
+  assert.deepEqual((await user('media/0')).spec, spec)
+  await save(await item(), { active: false })
+  await user('media/0', null, 404)
+  assert.deepEqual((await admin('admin/products/0')).spec, spec)
+  await save(await item(), { active: true, media: { video: 'https://example.org/clip.mp4', spec: null } })
+  const media = await user('media/0')
+  assert.equal(media.spec, null)
+  assert.equal(media.video, 'https://example.org/clip.mp4')
+  const text = { kind: 'text', text: 'Hướng dẫn\nNội dung thứ hai' }
+  const { id } = await admin('admin/products', { ...p, name: 'Mẫu', media: { spec: text, video: '' } }, 201)
+  assert.deepEqual((await user('media/' + id)).spec, text)
+  const viewer = { email: 'supporter@example.org', password: randomUUID() }
+  await admin('admin/staff', { ...viewer, current: customer.password, role: 'support' })
+  const staff = browser()
+  await staff('admin/auth', viewer)
+  await staff('admin/products/0', null, 403)
+})
+
+test('description pages are reencoded as images and invalid uploads leave the existing data intact', async (t) => {
+  const { db, user, browser } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  const png = await require('sharp')({
+    create: { width: 60, height: 50, channels: 3, background: '#6288ff' },
+  })
+    .png()
+    .toBuffer()
+  const page = 'data:image/png;base64,' + png.toString('base64')
+  await save(await item(), {
+    media: { video: '', images: [page], spec: { kind: 'pages', pages: [page, page] } },
+  })
+  const before = await user('media/0')
+  assert.equal(before.images.length, 1)
+  assert.equal(before.spec.pages.length, 2)
+  assert.match(before.spec.pages[0], /^data:image\/webp;base64,/)
+  const current = await item()
+  for (const spec of [
+    { kind: 'html', text: '<b>test</b>' },
+    { kind: 'pages', pages: ['data:application/pdf;base64,AAAA'] },
+    { kind: 'pages', pages: ['data:image/webp;base64,AAAA'] },
+    { kind: 'pages', pages: Array(6).fill(page) },
+    { kind: 'table', rows: [['a', 'b', 'c']] },
+    { kind: 'table', rows: [['a', ' ']] },
+    { kind: 'table', rows: Array(61).fill(['a', 'b']) },
+    { kind: 'table', rows: [['a', 'b'.repeat(2001)]] },
+    { kind: 'text', text: 'x'.repeat(30001) },
+  ])
+    await save(current, { media: { video: '', spec } }, 400)
+  assert.deepEqual(await user('media/0'), before)
+  await save(current, { media: { video: '', spec: { kind: 'text', text: 'Dòng một\nDòng hai' } } })
+  assert.equal((await user('media/0')).images.length, 1)
+})

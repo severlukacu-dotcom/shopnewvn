@@ -116,6 +116,42 @@ function fields(body) {
   }
 }
 
+async function prepareSpec(value) {
+  const reject = (message) => {
+    throw new ShopError(400, message)
+  }
+  const clean = (v, max) => {
+    if (typeof v !== 'string' || !v.trim() || v.length > max || /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v))
+      reject('Kiểm tra nội dung mô tả. Mỗi ô cần có nội dung và không vượt quá ' + max + ' ký tự.')
+    return v.trim()
+  }
+  if (value == null) return value
+  const { kind } = value
+  if (kind === 'text') return { kind, text: clean(value.text, 30000) }
+  if (kind === 'table') {
+    if (!Array.isArray(value.rows) || !value.rows.length || value.rows.length > 60)
+      reject('Bảng cần từ 1 đến 60 dòng.')
+    const rows = value.rows.map((pair) => {
+      if (!Array.isArray(pair) || pair.length !== 2) reject('Bảng cần hai cột Tính năng và Mô tả.')
+      return [clean(pair[0], 150), clean(pair[1], 2000)]
+    })
+    return { kind, rows }
+  }
+  if (kind === 'pages') {
+    if (!Array.isArray(value.pages) || !value.pages.length || value.pages.length > 5)
+      reject('Tài liệu cần từ 1 đến 5 trang.')
+    const pages = []
+    let size = 0
+    for (const source of value.pages) {
+      if (typeof source !== 'string' || !source || (size += source.length) > 3000000)
+        reject('Tệp quá lớn. Vui lòng giảm dung lượng PDF.')
+      pages.push(await require('./commerce').image(source, 1800))
+    }
+    return { kind, pages }
+  }
+  reject('Định dạng mô tả không hợp lệ.')
+}
+
 async function prepareMedia(input) {
   if (input === undefined) return
   const { images, video } = input || {}
@@ -132,7 +168,7 @@ async function prepareMedia(input) {
     throw new ShopError(400, 'Nhập liên kết HTTPS trực tiếp tới video MP4 hoặc WebM.')
   if (images !== undefined && (!Array.isArray(images) || images.length > 3 || images.some((v) => !v)))
     throw new ShopError(400, 'Chọn tối đa 3 ảnh.')
-  const result = { video }
+  const result = { video, spec: await prepareSpec(input.spec) }
   if (images) {
     const clean = []
     for (const value of images) clean.push(await require('./commerce').image(value, 1200))
@@ -142,14 +178,20 @@ async function prepareMedia(input) {
 }
 async function saveMedia(tx, id, media) {
   if (!media) return
-  const images = media.images ?? (await tx.one('media', { id }))?.images ?? '[]'
-  if (!media.video && images === '[]') await tx.remove('media', { id })
+  const old = await tx.one('media', { id })
+  const images = media.images ?? old?.images ?? '[]'
+  // Missing fields preserve a saved description when editing price, stock or photos.
+  const spec = media.spec === undefined ? (old?.spec ?? null) : media.spec ? JSON.stringify(media.spec) : null
+  const spec_kind = media.spec === undefined ? (old?.spec_kind ?? null) : (media.spec?.kind ?? null)
+  if (!media.video && images === '[]' && !spec) await tx.remove('media', { id })
   else
     await require('./commerce').put(tx, 'media', {
       id,
       images,
       count: JSON.parse(images).length,
       video: media.video,
+      spec,
+      spec_kind,
     })
 }
 async function catalog(db, fulfillment, initialStock) {
@@ -257,6 +299,13 @@ async function catalog(db, fulfillment, initialStock) {
   }
   function install(app) {
     supply.install(app, db, fields, fulfillment)
+    app.get('/api/admin/products/:id', async (req, res) => {
+      const id = Number(req.params.id)
+      if (!Number.isSafeInteger(id) || !(await db.one('products', { id })))
+        throw new ShopError(404, 'Không tìm thấy sản phẩm.')
+      const m = await db.one('media', { id })
+      res.json({ spec: m?.spec ? JSON.parse(m.spec) : null })
+    })
     app.post('/api/admin/products', async (req, res) => {
       const media = await prepareMedia(req.body.media)
       const values = fields(req.body)

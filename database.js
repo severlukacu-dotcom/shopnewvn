@@ -109,6 +109,8 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
   )
     db.exec("ALTER TABLE products ADD COLUMN delivery TEXT NOT NULL DEFAULT 'manual'")
   for (const [table, column, type] of [
+    ['media', 'spec', 'TEXT'],
+    ['media', 'spec_kind', 'TEXT'],
     ['media', 'count', 'INTEGER'],
     ['wallet_entries', 'sequence', 'INTEGER'],
     ['push_devices', 'expires', 'INTEGER'],
@@ -252,7 +254,7 @@ function sqliteStore(db) {
       db.prepare('DELETE FROM ' + table + ' WHERE expires<=?').run(Date.now())
     },
     mediaInfo() {
-      return db.prepare('SELECT id,video,count FROM media').all()
+      return db.prepare('SELECT id,video,count,spec_kind FROM media').all()
     },
     soldItems(email) {
       const query =

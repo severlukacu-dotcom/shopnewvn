@@ -171,3 +171,13 @@ Khi một trong ba biến có giá trị khác `UNSET` hoặc chuỗi rỗng, c�
 - **Gói của tôi** lọc theo thời hạn ước tính và trạng thái giao. Tạo yêu cầu bảo hành cho từng sản phẩm trong đơn, xem lịch sử trong **Bảo hành**. Những yêu cầu cũ chưa có thông tin sản phẩm vẫn nằm ở cấp đơn. **Ví & giao dịch** tách số dư trước và sau mỗi bút toán khỏi lịch sử thanh toán trực tiếp.
 - Trong **Admin → Sản phẩm → Sửa → Hình ảnh & video**, chọn tối đa 3 ảnh và một liên kết HTTPS trực tiếp tới MP4 hoặc WebM. Trang chi tiết có địa chỉ `/?product=ID`. Khi chưa có nội dung riêng, trang dùng ảnh bìa và video hướng dẫn mua hàng của cửa hàng.
 - **Bán chạy** xếp theo doanh thu thực tế từ đơn đã thanh toán, chia giá trị sau giảm theo tỷ trọng giá từng dòng. Đơn 0đ không làm tăng doanh số. Voucher 100% áp dụng cho toàn bộ giỏ hàng, cần kiểm tra phạm vi và giới hạn lượt trước khi phát hành. Giao dịch miễn phí ghi phương thức `free`, kiểm tra điều khoản, giữ hàng và cấp gói trong cùng giao dịch. QR các khoản trả qua payOS có logo quocchienn bên dưới vùng quét.
+
+### Mô tả sản phẩm từ tệp
+
+Trong **Admin → Sản phẩm → Thêm hoặc Sửa → Mô tả từ tệp**, chọn tệp, kiểm tra bản xem trước rồi lưu sản phẩm. Mỗi sản phẩm có một phần mô tả chi tiết cùng với mô tả ngắn, ảnh và video. Chọn **Tạo bảng** để nhập thủ công. **Gỡ mô tả** chỉ có hiệu lực sau khi lưu. Chỉ nhập nội dung được phép công bố.
+
+- **TXT** dùng UTF-8 với tối đa 30.000 ký tự văn bản, giữ xuống dòng. Để nhập bảng, mỗi dòng có hai ô ngăn bằng dấu `|` hoặc tab.
+- **XLSX, CSV, TSV** dùng hai cột **Tính năng** và **Mô tả**, tối đa 60 dòng dữ liệu và 1 MB. Với Excel, nhập ở trang tính đầu tiên. Với CSV, dùng UTF-8 và dấu phẩy hoặc chấm phẩy. Mỗi tên tối đa 150 ký tự, mỗi mô tả tối đa 2.000 ký tự. Có thể sửa từng ô trong Admin. Mẫu tại [Excel](public/Mau-tinh-nang.xlsx) hoặc [TXT](public/Mau-tinh-nang.txt).
+- **PDF** tối đa 5 trang và 8 MB, không khóa bằng mật khẩu. PDF.js đọc trong trình duyệt quản trị. Các trang được chuyển thành ảnh, kiểm tra và mã hóa lại trên máy chủ. Tệp gốc, nội dung tương tác và tệp đính kèm trong PDF không được lưu. Tài liệu có nhiều ảnh có thể cần nén thêm. Khách có thể chuyển trang và phóng to. Dùng bảng Excel hoặc TXT để sửa nội dung và hỗ trợ trình đọc màn hình.
+
+Bản xem trước lưu cùng dữ liệu hình ảnh và video trong bảng `media`. Chỉnh giá, kho hoặc ảnh không xóa mô tả hiện có. Chỉ sản phẩm đang hiển thị mới có dữ liệu chi tiết công khai và chế độ bảo trì tạm ngừng truy cập công khai.

@@ -18,6 +18,8 @@
     "lucide": "^1.96.0",
     "mongodb": "^7.10.1",
     "otpauth": "^9.6.0",
+    "papaparse": "^5.7.2",
+    "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
     "read-excel-file": "9.3.33",
     "sharp": "^0.35.6",

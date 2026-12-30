@@ -1,0 +1,5 @@
+﻿Tính năng | Mô tả
+Thời hạn | Nhập số tháng sử dụng và thời điểm bắt đầu.
+Quyền lợi | Mô tả các tính năng có trong gói.
+Thiết bị | Ghi rõ giới hạn thiết bị, nếu có.
+Bảo hành | Nêu thời hạn và phạm vi hỗ trợ.

@@ -1,0 +1,271 @@
+.spec-panel,
+#specFields,
+.spec-edit-row {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.spec-panel {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+}
+.spec-panel .row {
+  gap: 8px;
+}
+.spec-panel .row b,
+.spec-file,
+#specTools,
+.spec-nav {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.spec-panel .row b {
+  font-size: 14px;
+}
+.spec-panel svg {
+  color: var(--accent);
+  flex: none;
+}
+.spec-panel a,
+.spec-card button {
+  color: var(--accent);
+}
+.spec-panel .outline {
+  min-height: 37px;
+  padding: 7px 11px;
+  font-size: 13px;
+}
+.spec-file {
+  border: 1px dashed color-mix(in srgb, var(--accent) 52%, var(--line));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  position: relative;
+  cursor: pointer;
+  padding: 15px;
+  justify-content: center;
+}
+.spec-file:hover,
+.spec-file:focus-within {
+  border-color: var(--accent);
+}
+.spec-file small {
+  display: block;
+  font-weight: 400;
+  margin-top: 3px;
+}
+#editor .spec-file input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+#specStatus {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+#specStatus:empty {
+  display: none;
+}
+#specStatus.error-text {
+  color: #c3343f;
+}
+#specTools {
+  flex-wrap: wrap;
+}
+#removeSpec {
+  color: #bd3542;
+}
+.spec-edit-row {
+  position: relative;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.spec-edit-row label:first-child {
+  padding-right: 40px;
+}
+.spec-edit-row > button {
+  position: absolute;
+  right: 0;
+  top: 38px;
+  color: #bb4452;
+  font-size: 24px;
+  width: 36px;
+  height: 40px;
+}
+.spec-edit-row textarea,
+#specFields textarea {
+  resize: vertical;
+}
+#productSpec,
+#specPreview,
+.spec-panel > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.spec-card {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  line-height: 1.6;
+  container-type: inline-size;
+}
+.spec-card h3 {
+  margin: 0;
+  padding: 14px 15px;
+  font-size: 15px;
+  letter-spacing: -0.25px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+.spec-card p,
+.short-copy,
+.spec-card :is(td, th) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.spec-card p {
+  font-size: 14px;
+  padding: 0 15px;
+  line-height: 1.65;
+  margin: 12px 0;
+}
+.spec-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 7;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.spec-card table {
+  display: table;
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  table-layout: fixed;
+}
+.spec-card thead {
+  display: table-header-group;
+}
+.spec-card tbody {
+  display: table-row-group;
+}
+.spec-card tr {
+  display: table-row;
+  border: 0;
+  padding: 0;
+}
+.spec-card :is(td, th) {
+  display: table-cell;
+  vertical-align: middle;
+  text-align: left;
+  line-height: 1.6;
+  border: 0;
+  border-top: 1px solid var(--line);
+  padding: 12px;
+  background: none;
+  color: inherit;
+  max-width: none;
+}
+.spec-card th:first-child {
+  width: 35%;
+  font-weight: 700;
+}
+.spec-card thead th {
+  font-size: 12px;
+  opacity: 0.8;
+  background: color-mix(in srgb, var(--line) 19%, transparent);
+}
+.spec-card td:before {
+  content: none;
+}
+.spec-toggle {
+  padding: 12px 10px;
+  font-weight: 600;
+  width: 100%;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.spec-nav {
+  padding: 6px 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 5px;
+}
+.spec-nav button {
+  min-height: 36px;
+  min-width: 34px;
+  font-size: 22px;
+}
+.spec-nav button:last-child {
+  margin-left: auto;
+  font-size: 13px;
+}
+.spec-page {
+  max-width: 100%;
+  max-height: 60dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: white;
+}
+.spec-page img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: none;
+  cursor: zoom-in;
+}
+.spec-page.magnify img {
+  width: 225%;
+  cursor: zoom-out;
+}
+@container (max-width:355px) {
+  .spec-card table,
+  .spec-card tbody {
+    display: block;
+  }
+  .spec-card thead {
+    display: none;
+  }
+  .spec-card tr {
+    display: grid;
+    gap: 3px;
+    padding: 12px 14px;
+    border-top: 1px solid var(--line);
+  }
+  .spec-card :is(th, td),
+  .spec-card th:first-child {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+  }
+  .spec-card td {
+    font-size: 13px;
+  }
+}
+[data-theme='dark'] .spec-card button,
+[data-theme='dark'] .spec-panel a {
+  color: #9fb6ff;
+}
+[data-theme='dark'] #specStatus.error-text,
+[data-theme='dark'] #removeSpec {
+  color: #ffabae;
+}
+#specJump {
+  justify-self: start;
+  color: var(--accent);
+  font-size: 13px;
+  min-height: 30px;
+  margin-top: -9px;
+}
+[data-theme='dark'] #specJump {
+  color: #a9bdff;
+}
+#productSpec {
+  scroll-margin-top: 12px;
+}
