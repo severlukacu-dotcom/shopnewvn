@@ -316,10 +316,11 @@ async function catalog(db, fulfillment, initialStock) {
           const next = (await tx.rows('products')).reduce((n, p) => Math.max(n, p.id + 1), 0)
           values.supplier = req.role === 'owner' ? await supply.supplier(tx, req.body.supplier) : null
           await checkFamily(tx, values, next)
-          const stock =
-            values.delivery === 'auto'
-              ? await fulfillment.importUnits(tx, next, req.body.units)
-              : values.stock
+          let stock = values.stock
+          if (values.delivery === 'auto') {
+            const addUnits = await fulfillment.prepareImport(tx, req)
+            stock = await addUnits(next)
+          }
           await tx.insert('products', { id: next, version: 1, reserved: 0, ...values, stock })
           await saveMedia(tx, next, media)
           await supply.record(tx, next, values, stock, req.admin)
@@ -375,8 +376,11 @@ async function catalog(db, fulfillment, initialStock) {
           throw new ShopError(400, 'Kiểm tra thời hạn các biến thể của sản phẩm.')
         if (current.reserved && previous !== values.delivery)
           throw new ShopError(409, 'Sản phẩm đang được giữ cho đơn chờ thanh toán. Chưa thể đổi cách giao.')
-        const stock =
-          values.delivery === 'auto' ? await fulfillment.importUnits(tx, id, req.body.units) : values.stock
+        let stock = values.stock
+        if (values.delivery === 'auto') {
+          const addUnits = await fulfillment.prepareImport(tx, req)
+          stock = await addUnits(id)
+        }
         await saveMedia(tx, id, media)
         const added = Math.max(0, stock - current.stock)
         if (added && values.supplier) await supply.supplier(tx, values.supplier)

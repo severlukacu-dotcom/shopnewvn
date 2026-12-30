@@ -406,7 +406,8 @@ async function createApp(db, gateway, env = process.env) {
   })
   app.use('/api', (req, res) => res.status(404).json({ error: 'Không tìm thấy yêu cầu.' }))
   app.use((err, req, res, next) => {
-    if (err instanceof ShopError) return res.status(err.status).json({ error: err.message })
+    if (err instanceof ShopError)
+      return res.status(err.status).json({ error: err.message, reimport: err.reimport })
     if (err.type === 'entity.parse.failed' || err.type === 'entity.too.large')
       return res.status(400).json({ error: 'Dữ liệu không hợp lệ.' })
     console.error('Request failed:', err.name, err.code)

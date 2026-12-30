@@ -116,6 +116,26 @@ async function mongo(uri, name) {
       async cleanSessions(table) {
         await db.collection(table).deleteMany({ expires: { $lte: Date.now() } }, { session })
       },
+      async matchUnits(ids) {
+        const units = await db
+          .collection('delivery_units')
+          .find(
+            { id: { $in: ids } },
+            { session, projection: { _id: 0, id: 1, product: 1, state: 1, order_id: 1 } },
+          )
+          .toArray()
+        const sold = units.filter((u) => u.state === 'delivered').map((u) => u.order_id)
+        if (!sold.length) return units
+        const payments = await db
+          .collection('payments')
+          .find(
+            { order_id: { $in: sold }, status: 'paid' },
+            { session, projection: { _id: 0, order_id: 1, code: 1 } },
+          )
+          .toArray()
+        const orders = new Map(payments.map((p) => [p.order_id, p.code]))
+        return units.map((u) => ({ ...u, code: orders.get(u.order_id) }))
+      },
       async mediaInfo() {
         return db
           .collection('media')

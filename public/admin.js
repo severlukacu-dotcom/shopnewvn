@@ -508,6 +508,7 @@ function editProduct(p) {
     <div id="automaticStock" class="hint" hidden>
       <label>Nhập thêm vào kho<textarea rows="4" name="units" spellcheck="false" autocapitalize="none" autocorrect="off" placeholder="Mỗi dòng một mã kích hoạt, link mời hoặc tài khoản được phép phân phối"></textarea></label>
       <small id="batchCount" aria-live="polite"></small>
+      ${p && data.role === 'owner' ? '<small>Đã mua thử? Dán lại dòng cũ và bấm Lưu thay đổi để kiểm tra đơn trước khi nhập lại.</small>' : ''}
       <small>Mỗi lần nhập tối đa 50 dòng, mỗi dòng 1.500 ký tự. Khách nhận một dòng cho mỗi gói sau khi trả tiền. Nội dung được mã hóa và không hiện lại ở trang quản trị.</small>
     </div>
     <div id="manualNote" class="hint">Khách nhập email nhận gói. Bạn nâng cấp tại nhà cung cấp rồi xác nhận trong Đơn hàng.${p?.delivery === 'auto' ? ' Hàng chưa giao vẫn được giữ riêng khi bạn chuyển cách giao.' : ''}</div>
@@ -542,7 +543,7 @@ function editProduct(p) {
         : $('#clearPhotos')?.checked
           ? []
           : undefined
-      await api('admin/products' + (p ? '/' + p.id : ''), {
+      await saveStock('admin/products' + (p ? '/' + p.id : ''), {
         ...f,
         media: { images, video: f.video.trim(), spec },
         ...extraValues(f),

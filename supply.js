@@ -66,6 +66,7 @@ function install(app, db, fields, fulfillment) {
       const count = await db.transaction(async (tx) => {
         if (await tx.one('imports', { id: batch }))
           throw new ShopError(409, 'Lô này đã được nhập. Hãy tải lại kho.')
+        const addUnits = await fulfillment.prepareImport(tx, req, rows)
         await tx.insert('imports', { id: batch, created: Date.now(), actor: req.admin })
         const existing = await tx.rows('products')
         const byId = new Map(existing.map((p) => [p.id, p]))
@@ -97,7 +98,7 @@ function install(app, db, fields, fulfillment) {
               touched.add(id)
               if (r.supplier && r.supplier !== p.supplier)
                 invalid('Nguồn hàng khác. Hãy cập nhật và duyệt nguồn trên sản phẩm trước.')
-              const stock = lines.length ? await fulfillment.importUnits(tx, id, units) : p.stock + quantity
+              const stock = lines.length ? await addUnits(id, i) : p.stock + quantity
               if (stock > 1000000) invalid('Vượt số lượng tối đa.')
               values = { stock, cost: cost ?? p.cost ?? null, supplier: await supplier(tx, p.supplier) }
               if (
@@ -130,7 +131,7 @@ function install(app, db, fields, fulfillment) {
               if (keys.has(unique)) invalid('Trùng tên và thời hạn. Dùng ID nếu cần cộng kho.')
               keys.add(unique)
               values.supplier = await supplier(tx, r.supplier)
-              if (lines.length) values.stock = await fulfillment.importUnits(tx, product, units)
+              if (lines.length) values.stock = await addUnits(product, i)
               await tx.insert('products', { ...values, id: product, version: 1, reserved: 0 })
             }
             await record(tx, product, values, quantity, req.admin)

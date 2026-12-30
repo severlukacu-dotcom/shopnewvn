@@ -253,6 +253,15 @@ function sqliteStore(db) {
     cleanSessions(table) {
       db.prepare('DELETE FROM ' + table + ' WHERE expires<=?').run(Date.now())
     },
+    matchUnits(ids) {
+      return db
+        .prepare(
+          `SELECT u.id,u.product,u.state,u.order_id,p.code FROM delivery_units u
+        LEFT JOIN payments p ON p.order_id=u.order_id AND p.status='paid'
+        WHERE u.id IN (${ids.map(() => '?').join(',')})`,
+        )
+        .all(...ids)
+    },
     mediaInfo() {
       return db.prepare('SELECT id,video,count,spec_kind FROM media').all()
     },

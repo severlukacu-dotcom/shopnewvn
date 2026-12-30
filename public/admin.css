@@ -1007,3 +1007,57 @@ tbody tr:hover {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+#reimportDialog section {
+  gap: 14px;
+  line-height: 1.5;
+}
+#reimportDialog h2 {
+  margin: 0;
+}
+#reimportDialog ul {
+  list-style: none;
+  padding: 0 14px;
+  margin: 0;
+  max-height: min(28dvh, 240px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+#reimportDialog li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+}
+#reimportDialog li + li {
+  border-top: 1px solid var(--line);
+}
+#reimportDialog li span {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.restock-warning {
+  background: #fff4da;
+  color: #743904;
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+#allowReimport {
+  accent-color: var(--accent);
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+#reimportDialog button {
+  padding: 12px;
+  font-size: 13px;
+  justify-content: center;
+}
+@media (max-width: 375px) {
+  #reimportDialog .save-row {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}

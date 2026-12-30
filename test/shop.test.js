@@ -661,6 +661,92 @@ test('only a paid order owner can read encrypted inventory, and repeat delivery 
   assert.equal((await item()).stock, 1)
 })
 
+test('restocking a sold unit requires owner approval for that session and exact batch, and keeps the paid receipt', async (t) => {
+  const line = randomUUID(),
+    fresh = randomUUID()
+  const { user, browser, admin, db, gateway, item, save, env } = await deliveryShop(t, [line])
+  const p = await user('payments', order('payos'))
+  const held = await save(await item(), { units: line }, 409)
+  assert.match(held.error, /đang được giữ/)
+  assert.equal(held.reimport, undefined)
+  await user('payos/webhook', await gateway.event(p.code))
+  const product = await item()
+  const patch = { units: fresh + '\n\n  ' + line + ' ' }
+  const review = await save(product, patch, 409)
+  assert.deepEqual(review.reimport.entries, [{ product: 0, line: 3, code: p.code }])
+  assert.ok(!JSON.stringify(review).includes(line))
+  const approval = { ...patch, reimportToken: review.reimport.token }
+  const url = 'orders/' + p.orderId + '/delivery'
+  assert.deepEqual((await user(url)).items[0].values, [line])
+  const staff = browser()
+  const creds = { email: 'staff@example.org', password: randomUUID() }
+  await admin('admin/staff', { ...creds, role: 'catalog', current: customer.password })
+  await staff('admin/auth', creds)
+  const denied = await staff('admin/products/0', { ...product, ...approval }, 403)
+  assert.equal(denied.reimport, undefined)
+  const other = browser()
+  await other('admin/auth', customer)
+  await other('admin/products/0', { ...product, ...approval }, 409)
+  await save(product, { ...approval, units: line }, 409)
+  await save(product, { ...approval, reimportToken: '0'.repeat(13) + '.' + 'a'.repeat(64) }, 409)
+  const mismatch = await save(await item(1), { delivery: 'auto', units: line }, 409)
+  assert.equal(mismatch.reimport, undefined)
+  assert.match(mismatch.error, /đúng sản phẩm/)
+  assert.equal((await item()).stock, 0)
+  assert.equal(await db.count('delivery_units', {}), 1)
+  const results = await Promise.all([
+    save(product, approval, [200, 409]),
+    save(product, approval, [200, 409]),
+  ])
+  assert.equal(results.filter((r) => r.error).length, 1)
+  assert.equal((await item()).stock, 2)
+  assert.equal(await db.count('delivery_units', { state: 'available' }), 2)
+  assert.equal(await db.count('delivery_units', { state: 'delivered' }), 1)
+  const dup = await save(await item(), { units: line }, 409)
+  assert.match(dup.error, /đang có sẵn/)
+  assert.equal(dup.reimport, undefined)
+  await createApp(db, gateway, env)
+  assert.deepEqual((await user(url)).items[0].values, [line])
+  const logs = await db.rows('audit')
+  assert.equal(logs.filter((e) => e.action.includes('Xác nhận nhập lại')).length, 1)
+  assert.ok(!JSON.stringify(logs).includes(line))
+  for (const unit of await db.rows('delivery_units')) assert.ok(!Buffer.from(unit.payload).includes(line))
+})
+
+test('Excel reimport is atomic, rejects repeated lines and keeps each previous delivery after resale', async (t) => {
+  const line = randomUUID()
+  const { user, admin, db, gateway, item, save } = await deliveryShop(t, [line])
+  const twice = await save(await item(), { units: line + '\n ' + line }, 409)
+  assert.match(twice.error, /lặp trong lô/)
+  assert.equal(twice.reimport, undefined)
+  const ids = []
+  for (let i = 0; i < 2; i++) {
+    const payment = await user('payments', order('payos'))
+    await user('payos/webhook', await gateway.event(payment.code))
+    ids.push(payment.orderId)
+    const row = { id: 0, quantity: 1, version: (await item()).version, units: line, sheetRow: 4 }
+    const second = await item(1)
+    const batch = { batch: randomUUID(), rows: [{ id: 1, quantity: 2, version: second.version }, row] }
+    const dup = await admin('admin/import', { ...batch, rows: [{ ...row, sheetRow: 2 }, row] }, 409)
+    assert.match(dup.error, /lặp trong lô/)
+    assert.equal(dup.reimport, undefined)
+    const review = await admin('admin/import', batch, 409)
+    assert.deepEqual(review.reimport.entries, [{ product: 0, line: 1, sheetRow: 4, code: payment.code }])
+    const confirm = { ...batch, reimportToken: review.reimport.token }
+    await admin('admin/import', { ...confirm, batch: randomUUID() }, 409)
+    assert.equal(await db.count('imports', { id: batch.batch }), 0)
+    assert.equal((await item(1)).stock, second.stock)
+    assert.equal((await item()).stock, 0)
+    await admin('admin/import', confirm)
+    await admin('admin/import', confirm, 409)
+    assert.equal((await item(1)).stock, second.stock + 2)
+    assert.equal((await item()).stock, 1)
+    for (const id of ids) assert.deepEqual((await user('orders/' + id + '/delivery')).items[0].values, [line])
+  }
+  assert.equal(await db.count('delivery_units', { state: 'delivered' }), 2)
+  assert.equal(await db.count('delivery_units', { state: 'available' }), 1)
+})
+
 test('large imports are complete, and edits from older clients cannot replace automatic stock', async (t) => {
   const lines = Array.from({ length: 50 }, (_, i) => String(i).padEnd(1500, 'ệ'))
   const { item, save, db } = await deliveryShop(t, lines)

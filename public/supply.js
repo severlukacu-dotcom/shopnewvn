@@ -75,13 +75,64 @@ const excelHeaders = [
   'Biểu tượng',
   'Mã giao',
 ]
+function confirmRestock(entries) {
+  const dialog = document.createElement('dialog')
+  dialog.id = 'reimportDialog'
+  dialog.setAttribute('aria-labelledby', 'reimportTitle')
+  const products = new Map(data.products.map((p) => [p.id, p]))
+  const list = entries
+    .map(({ product, line, sheetRow, code }) => {
+      const p = products.get(product)
+      const label = p ? p.name + ' · ' + p.months + ' tháng' : 'Sản phẩm #' + product
+      const where = (sheetRow ? 'Hàng Excel ' + sheetRow + ' · ' : '') + 'Dòng mã ' + line
+      return `<li><b>${escapeText(label)}</b><span>${escapeText(where)} · Đơn #${escapeText(code)}</span></li>`
+    })
+    .join('')
+  dialog.innerHTML = `<section>
+    <h2 id="reimportTitle">Nhập lại hàng đã giao?</h2>
+    <p>Kiểm tra ${entries.length} dòng đã giao trước khi lưu cả lô.</p>
+    <ul tabindex="0" aria-label="Các dòng đã giao">${list}</ul>
+    <p class="restock-warning"><strong>Đơn cũ vẫn xem được nội dung đã nhận.</strong> Chỉ nhập lại hàng mua thử hoặc mã được phép dùng nhiều lần. Không nhập lại mã đã kích hoạt hoặc tài khoản riêng của khách.</p>
+    <label class="switch"><input type="checkbox" id="allowReimport">Tôi đã kiểm tra và có thể giao lại các dòng này.</label>
+    <div class="save-row"><button class="outline" id="cancelReimport" autofocus>Quay lại</button>
+      <button class="primary" id="confirmReimport" disabled>Nhập lại ${entries.length} dòng</button></div>
+  </section>`
+  document.body.append(dialog)
+  const check = $('#allowReimport'),
+    confirm = $('#confirmReimport')
+  check.onchange = () => (confirm.disabled = !check.checked)
+  confirm.onclick = () => {
+    if (check.checked) dialog.close('yes')
+  }
+  $('#cancelReimport').onclick = () => dialog.close()
+  return new Promise((resolve) => {
+    dialog.onclose = () => {
+      dialog.remove()
+      resolve(dialog.returnValue === 'yes')
+    }
+    dialog.showModal()
+  })
+}
+
+async function saveStock(path, payload) {
+  const form = editor.querySelector('form, #commitExcel')
+  try {
+    return await api(path, payload)
+  } catch (err) {
+    if (err.status !== 409 || !err.reimport?.token || !editor.open || !editor.contains(form)) throw err
+    if (!(await confirmRestock(err.reimport.entries)) || !editor.open || !editor.contains(form))
+      throw Object.assign(Error('Đã hủy nhập lại. Chưa lưu thay đổi.'), { status: 409 })
+    return api(path, { ...payload, reimportToken: err.reimport.token })
+  }
+}
+
 function importSheet() {
   adminModal(
     'Nhập kho từ Excel',
     `
  <a class="outline" download href="/ProMart-nhap-kho.xlsx">${icon('download')}Tải mẫu Excel</a>
  <small>Tối đa 100 dòng ở trang tính đầu, định dạng .xlsx dưới 1 MB. Không nhập công thức. Sản phẩm mới được ẩn, chờ duyệt quyền phân phối.</small>
- <details class="admin-fold"><summary>Cộng kho sản phẩm có sẵn</summary><small>Chỉ nhập ID, số lượng, giá nhập mới (nếu đổi) và mã giao cho kho tự động. Mỗi mã một dòng trong cùng ô. Nếu bỏ qua nhà cung cấp, kho cũ giữ nguyên nguồn. Giá nhập là giá vốn cho mỗi gói, áp dụng cho đơn mới.</small>
+ <details class="admin-fold"><summary>Cộng kho sản phẩm có sẵn</summary><small>Chỉ nhập ID, số lượng, giá nhập mới (nếu đổi) và mã giao cho kho tự động. Mỗi mã một dòng trong cùng ô. Nếu có mã đã giao, chủ shop cần xác nhận trước khi nhập lại. Nếu bỏ qua nhà cung cấp, kho cũ giữ nguyên nguồn. Giá nhập là giá vốn cho mỗi gói, áp dụng cho đơn mới.</small>
  ${data.products.map((p) => `<small>#${p.id} · ${escapeText(p.name)} · ${p.months} tháng · Còn ${p.stock}</small>`).join('')}</details>
  ${supplierField()}
  <label>Chọn tệp Excel<input type="file" id="xlsx" accept=".xlsx"></label>
@@ -145,6 +196,7 @@ function importSheet() {
         if ((p && (p.delivery === 'auto') !== !!count) || (count && count !== quantity))
           invalid('Kiểm tra số lượng và mã giao.')
         rows.push({
+          sheetRow: index + 2,
           id,
           name,
           category,
@@ -180,7 +232,10 @@ function importSheet() {
     button.disabled = file.disabled = source.disabled = true
     warn.textContent = ''
     try {
-      await api('admin/import', { batch, rows: rows.map((r) => ({ ...r, supplier: source.value || null })) })
+      await saveStock('admin/import', {
+        batch,
+        rows: rows.map((r) => ({ ...r, supplier: source.value || null })),
+      })
       editor.close()
       await dashboard()
       notify('Đã nhập ' + rows.length + ' dòng sản phẩm.')

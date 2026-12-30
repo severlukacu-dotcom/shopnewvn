@@ -43,6 +43,7 @@ async function api(path, data) {
   if (!response.ok) {
     const err = new Error(body.error || 'Không thể thực hiện yêu cầu.')
     err.status = response.status
+    if (body.reimport) err.reimport = body.reimport
     throw err
   }
   return body
