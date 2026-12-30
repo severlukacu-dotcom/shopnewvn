@@ -220,15 +220,16 @@ async function delivery(db, secret) {
     if (!payment) throw new ShopError(409, 'Chỉ nhận gói Pro sau khi thanh toán được xác nhận.')
     const units = await db.rows('delivery_units', { order_id: id, state: 'delivered' })
     const items = JSON.parse(order.items).map((item) => {
-      const { name, months, q } = item
+      const { name, months, days = 0, q } = item
       if (item.delivery === 'auto') {
         const values = units.filter((u) => u.product === item.id).map(decrypt)
         if (values.length !== q) throw new ShopError(409, 'Vui lòng liên hệ cửa hàng để kiểm tra đơn này.')
-        return { name, months, delivery: 'auto', values }
+        return { name, months, days, delivery: 'auto', values }
       }
       return {
         name,
         months,
+        days,
         delivery: 'manual',
         emails: item.recipients || [order.email],
         complete: order.state === 'Hoàn tất',

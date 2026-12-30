@@ -21,18 +21,23 @@ function salesInfo(p) {
   return `<div class="social-proof"><span>${icon('star')}${p.votes ? p.rating.toFixed(1) + ' (' + p.votes + ')' : 'Chưa có'}</span><span>Đã bán ${p.sold}</span></div>
  ${p.saleEnd ? `<strong data-countdown="${p.saleEnd}"></strong>` : ''}`
 }
+function compareTerms(a, b) {
+  return planTerm.endAt(shop.serverTime, a) - planTerm.endAt(shop.serverTime, b) || a.months - b.months
+}
 function variants(p) {
   const base = p.family ?? p.id
-  return shop.products.filter((row) => (row.family ?? row.id) === base).sort((a, b) => a.months - b.months)
+  return shop.products.filter((row) => (row.family ?? row.id) === base)
 }
 function choices(p) {
   const group = variants(p)
-  return `<div class="plans">${[...new Set([1, 3, 6, 12, ...group.map((g) => g.months)])]
-    .sort((a, b) => a - b)
-    .map((m) => {
-      const item = group.find((x) => x.months === m)
-      return `<button class="outline" data-do="detail" data-id="${item?.id ?? ''}" aria-pressed="${m === p.months}" ${item ? '' : 'disabled'}>${m} tháng</button>`
-    })
+  const terms = new Map([1, 3, 6, 12].map((months) => [String(months), { months }]))
+  for (const item of group) terms.set(planTerm.key(item), item)
+  return `<div class="plans">${[...terms.values()]
+    .sort(compareTerms)
+    .map(
+      (item) =>
+        `<button class="outline" data-do="detail" data-id="${item.id ?? ''}" aria-pressed="${item.id === p.id}" ${item.id == null ? 'disabled' : ''}>${planTerm.label(item)}</button>`,
+    )
     .join('')}</div><small>Chọn thời hạn để xem giá và số lượng còn lại. Mục mờ chưa được mở bán.</small>`
 }
 async function listReviews(p) {
@@ -52,13 +57,18 @@ function compare(a, b) {
     shop.products
       .map(
         (p) =>
-          `<option value="${p.id}" ${p.id === id ? 'selected' : ''}>${escapeText(p.name)} · ${p.months} tháng</option>`,
+          `<option value="${p.id}" ${p.id === id ? 'selected' : ''}>${escapeText(p.name)} · ${planTerm.label(p)}</option>`,
       )
       .join('')
+  function unitPrice(p) {
+    if (!left.days && !right.days) return money(Math.round(p.price / p.months)) + '/tháng'
+    const span = (planTerm.endAt(shop.serverTime, p) - shop.serverTime) / 86400000
+    return '≈ ' + money(Math.round(p.price / span)) + '/ngày'
+  }
   const card = (
     p,
-  ) => `<div><select aria-label="Chọn sản phẩm so sánh">${options(p.id)}</select>${cover(p)}<b>${money(p.price)}</b><small>${money(Math.round(p.price / p.months))}/tháng</small>
- <p>${escapeText(p.desc)}</p><div>${stockLabel(p)}</div><b>${p.months} tháng · ${p.delivery === 'auto' ? 'Tự động' : 'Qua email'}</b>${conditions(p)}${salesInfo(p)}
+  ) => `<div><select aria-label="Chọn sản phẩm so sánh">${options(p.id)}</select>${cover(p)}<b>${money(p.price)}</b><small>${unitPrice(p)}</small>
+ <p>${escapeText(p.desc)}</p><div>${stockLabel(p)}</div><b>${planTerm.label(p)} · ${p.delivery === 'auto' ? 'Tự động' : 'Qua email'}</b>${conditions(p)}${salesInfo(p)}
  <button class="primary" data-do="detail" data-id="${p.id}">Chi tiết</button></div>`
   if (shop.products.length < 2) return notify('Cần ít nhất hai gói để so sánh.')
   const left = shop.products.find((p) => p.id === +a) || shop.products[0]
@@ -170,7 +180,7 @@ function bot() {
         (products.length ? products : shop.products)
           .map(
             (p) =>
-              `<button data-do="detail" data-id="${p.id}">${escapeText(p.name)} · ${p.months} tháng · ${money(p.price)} · ${stockText(p)}</button>`,
+              `<button data-do="detail" data-id="${p.id}">${escapeText(p.name)} · ${planTerm.label(p)} · ${money(p.price)} · ${stockText(p)}</button>`,
           )
           .join('') || 'Chưa có gói mở bán.'
     else if (/thanh toan|chuyen khoan|nap|qr|vi tien/.test(q))

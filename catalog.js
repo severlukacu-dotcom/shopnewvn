@@ -1,3 +1,4 @@
+const planTerm = require('./public/duration')
 const supply = require('./supply')
 const defaults = require('./products')
 const { ShopError } = require('./database')
@@ -27,7 +28,7 @@ const logos = {
 }
 
 function fields(body) {
-  const { logo, price, old, months, category, active, delivery = 'manual' } = body
+  const { logo, price, old, months = 0, days = 0, category, active, delivery = 'manual' } = body
   if (!['manual', 'auto'].includes(delivery)) throw new ShopError(400, 'Cách giao hàng không hợp lệ.')
   const { license = '', lead = '' } = body
   if (typeof license !== 'string' || license.length > 800 || typeof lead !== 'string' || lead.length > 100)
@@ -43,8 +44,11 @@ function fields(body) {
     typeof active !== 'boolean'
   )
     throw new ShopError(400, 'Kiểm tra danh mục, biểu tượng và trạng thái sản phẩm.')
-  if (!Number.isInteger(months) || months < 1 || months > 120)
-    throw new ShopError(400, 'Thời hạn phải từ 1 đến 120 tháng.')
+  if (!planTerm.valid({ months, days }))
+    throw new ShopError(
+      400,
+      'Nhập số tháng (0–120) và số ngày (0–366) bằng số nguyên. Thời hạn tối thiểu là 1 ngày.',
+    )
   if (
     !Number.isInteger(price) ||
     price < 2000 ||
@@ -105,6 +109,7 @@ function fields(body) {
     price,
     old: old ?? price,
     months,
+    days,
     category,
     description: desc,
     license: license.trim(),
@@ -212,8 +217,8 @@ async function catalog(db, fulfillment, initialStock) {
       !root ||
       root.family != null ||
       root.id === id ||
-      root.months === values.months ||
-      (await tx.rows('products', { family: root.id })).some((p) => p.id !== id && p.months === values.months)
+      planTerm.same(root, values) ||
+      (await tx.rows('products', { family: root.id })).some((p) => p.id !== id && planTerm.same(p, values))
     )
       throw new ShopError(400, 'Chọn sản phẩm gốc và thời hạn chưa có trong nhóm.')
   }
@@ -243,6 +248,7 @@ async function catalog(db, fulfillment, initialStock) {
           const sale = sale_price && sale_start <= now && now < sale_end
           return {
             ...p,
+            days: p.days ?? 0,
             delivery: p.delivery || 'manual',
             license: p.license || '',
             lead: p.lead || '',
@@ -355,7 +361,7 @@ async function catalog(db, fulfillment, initialStock) {
             values.source !== (current.source || '') ||
             values.valid_to !== (current.valid_to ?? null) ||
             values.license !== (current.license || '') ||
-            values.months !== current.months ||
+            !planTerm.same(values, current) ||
             values.name !== current.name)
         )
           values.rights = 'pending'
@@ -370,7 +376,7 @@ async function catalog(db, fulfillment, initialStock) {
         await checkFamily(tx, values, id)
         if (
           (await tx.rows('products', { family: id })).some(
-            (p) => values.family != null || p.months === values.months,
+            (p) => values.family != null || planTerm.same(p, values),
           )
         )
           throw new ShopError(400, 'Kiểm tra thời hạn các biến thể của sản phẩm.')

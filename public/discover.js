@@ -16,7 +16,7 @@ function searchScore(p, q) {
   if (name.startsWith(q)) return 100
   if (name.includes(q)) return 90
   const extra = normalizeSearch(
-    [p.category, p.logo, p.months + ' tháng', p.desc, p.delivery === 'auto' ? 'tự động' : 'email'].join(' '),
+    [p.category, p.logo, planTerm.label(p), p.desc, p.delivery === 'auto' ? 'tự động' : 'email'].join(' '),
   )
   if ((name + ' ' + extra).replace(/\s/g, '').includes(q.replace(/\s/g, ''))) return 75
   let score = 0
@@ -52,7 +52,7 @@ function bindSuggestions() {
       options
         .map(
           ({ p }, i) =>
-            `<button type="button" id="match${i}" role="option" tabindex="-1" aria-selected="false" data-do="detail" data-id="${p.id}"><span class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</span><span>${escapeText(p.name)}<small>${p.months} tháng · ${stockText(p)}</small></span><b>${money(p.price)}</b></button>`,
+            `<button type="button" id="match${i}" role="option" tabindex="-1" aria-selected="false" data-do="detail" data-id="${p.id}"><span class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</span><span>${escapeText(p.name)}<small>${planTerm.label(p)} · ${stockText(p)}</small></span><b>${money(p.price)}</b></button>`,
         )
         .join('') || '<small>Chưa tìm thấy gói. Thử từ khóa ngắn hơn.</small>'
     input.setAttribute('aria-expanded', 'true')

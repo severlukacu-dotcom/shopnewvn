@@ -1061,3 +1061,14 @@ tbody tr:hover {
     grid-template-columns: 1fr;
   }
 }
+
+.term-editor {
+  display: grid;
+  gap: 8px;
+}
+.term-editor .row {
+  justify-content: space-between;
+}
+.term-editor #termPreview {
+  font-variant-numeric: tabular-nums;
+}

@@ -67,9 +67,9 @@ async function loadShop() {
   const previous = duration.value
   duration.innerHTML =
     '<option value="">Tất cả thời hạn</option>' +
-    [...new Set(shop.products.map((p) => p.months))]
-      .sort((a, b) => a - b)
-      .map((n) => '<option value="' + n + '">' + n + ' tháng</option>')
+    [...new Map(shop.products.map((p) => [planTerm.key(p), p])).values()]
+      .sort(compareTerms)
+      .map((p) => '<option value="' + planTerm.key(p) + '">' + planTerm.label(p) + '</option>')
       .join('')
   duration.value = previous
   if (duration.selectedIndex === -1) duration.selectedIndex = 0
@@ -106,7 +106,7 @@ function render() {
   const query = normalizeSearch($('#query').value)
   const mode = $('#mode').value
   const budget = $('#budget').value
-  const duration = +$('#duration').value
+  const duration = $('#duration').value
   const inStock = $('#stockOnly').checked
   const filters = [mode, budget, duration, inStock].filter(Boolean).length
   $('#filterCount').textContent = filters
@@ -123,7 +123,7 @@ function render() {
               ? likes.includes(p.id)
               : p.category === categories[category])) &&
         (!mode || mode === p.delivery) &&
-        (!duration || duration === p.months) &&
+        (!duration || duration === planTerm.key(p)) &&
         (!inStock || available(p)) &&
         (!budget || band === budget) &&
         searchScore(p, query) > 0
@@ -137,7 +137,7 @@ function render() {
           : sort === 'stock'
             ? Number(!!available(b)) - Number(!!available(a))
             : sort === 'months'
-              ? b.months - a.months
+              ? compareTerms(b, a)
               : Number(sort) * (a.price - b.price),
     )
   $('#sort').disabled = category === 1
@@ -155,7 +155,7 @@ function render() {
     <button data-do="like" data-id="${p.id}" aria-label="Yêu thích ${escapeText(p.name)}" aria-pressed="${likes.includes(p.id)}" class="heart ${likes.includes(p.id) ? 'liked' : ''}">${icon('heart')}</button>
     <div class="info">
       <button class="product-name" data-do="detail" data-id="${p.id}">${escapeText(p.name)}</button>
-      <small class="product-meta"><span>${icon('clock-3')} ${p.months} tháng</span>${stockLabel(p)}</small>
+      <small class="product-meta"><span>${icon('clock-3')} ${planTerm.label(p)}</span>${stockLabel(p)}</small>
       <div class="deliver-label">${icon(p.delivery === 'auto' ? 'zap' : 'mail')}${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</div>
       ${salesInfo(p)}
       ${price(p)}
@@ -252,7 +252,7 @@ function detail(i) {
   if (!p) return notify('Sản phẩm chưa mở bán.')
   show(
     escapeText(p.name),
-    `<div id="mediaGallery">${cover(p)}</div><p class="short-copy">${escapeText(p.desc)}</p><button id="specJump" type="button" hidden></button><div class="row">Gói ${p.months} tháng ${price(p)}</div>
+    `<div id="mediaGallery">${cover(p)}</div><p class="short-copy">${escapeText(p.desc)}</p><button id="specJump" type="button" hidden></button><div class="row">Gói ${planTerm.label(p)} ${price(p)}</div>
     ${stockLabel(p)}${salesInfo(p)}${choices(p)}
     ${conditions(p)}
     <a class="legal-link" href="/chinh-sach#ban-quyen" target="_blank" rel="noopener">Quyền sử dụng, đổi trả và hỗ trợ</a>
@@ -314,7 +314,7 @@ function lines(items, edit) {
     .map(
       (p) => `<div class="row item">
     <div class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</div>
-    <div>${escapeText(p.name)}<small>${p.months} tháng · ${p.old > p.price ? `<del>${money(p.old)}</del> ` : ''}${money(p.price)} ${edit ? '' : '× ' + items[p.id]}</small></div>
+    <div>${escapeText(p.name)}<small>${planTerm.label(p)} · ${p.old > p.price ? `<del>${money(p.old)}</del> ` : ''}${money(p.price)} ${edit ? '' : '× ' + items[p.id]}</small></div>
     ${edit ? `<div class="stepper"><button data-do="minus" data-id="${p.id}" aria-label="Giảm">${items[p.id] === 1 ? icon('trash-2') : '−'}</button>${items[p.id]}<button data-do="add" data-id="${p.id}" aria-label="Tăng" ${items[p.id] >= available(p) ? 'disabled' : ''}>+</button></div>` : `<b>${money(p.price * items[p.id])}</b>`}
     </div>`,
     )
@@ -354,7 +354,7 @@ function checkout(items, cartOrder, resume = false) {
   const manual = selected.filter((p) => p.delivery !== 'auto')
   const instant = selected.filter((p) => p.delivery === 'auto')
   const conditionsByProduct = Object.fromEntries(
-    selected.map(({ id, license, lead, months }) => [id, { license, lead, months }]),
+    selected.map(({ id, license, lead, months, days }) => [id, { license, lead, months, days }]),
   )
   const modes = Object.fromEntries(selected.map((p) => [p.id, p.delivery]))
   show(
@@ -384,7 +384,7 @@ function checkout(items, cartOrder, resume = false) {
       </div>`
           : ''
       }
-      <details class="terms-details"><summary>Thời gian giao và điều kiện sử dụng</summary>${selected.map((p) => `<b>${escapeText(p.name)} · ${p.months} tháng</b>${conditions(p)}`).join('')}</details>
+      <details class="terms-details"><summary>Thời gian giao và điều kiện sử dụng</summary>${selected.map((p) => `<b>${escapeText(p.name)} · ${planTerm.label(p)}</b>${conditions(p)}`).join('')}</details>
       <small>Giao trực tuyến · Phí giao hàng 0đ. Tổng tiền đã bao gồm các khoản cửa hàng thu.</small>
       <b id="methodTitle">Phương thức thanh toán</b>
       <label class="choice">${icon('wallet')}<span>Ví ProMart<small>Số dư · ${money(shop.balance)}</small></span>
@@ -673,7 +673,7 @@ async function receive(id) {
     ${result.items
       .map(
         (p) => `<div class="delivery-note receipt">
-      <b>${escapeText(p.name)} · ${p.months} tháng</b>
+      <b>${escapeText(p.name)} · ${planTerm.label(p)}</b>
       ${
         p.delivery === 'auto'
           ? `
@@ -723,7 +723,15 @@ function orderSummary(order) {
   if (seller.length) summary.push('Người bán', ...seller, '')
   for (const p of order.items)
     summary.push(
-      p.name + ' · ' + p.months + ' tháng · ' + money(p.price) + ' × ' + p.q + ' = ' + money(p.price * p.q),
+      p.name +
+        ' · ' +
+        planTerm.label(p) +
+        ' · ' +
+        money(p.price) +
+        ' × ' +
+        p.q +
+        ' = ' +
+        money(p.price * p.q),
       p.old > p.price ? 'Giá tham chiếu ' + money(p.old) : '',
       p.desc,
       p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email',
@@ -783,7 +791,7 @@ function orderCard(o) {
   return `<div class="order">
       <div class="row"><b>#${code}</b>${badge(o.status, o.state)}</div>
       <small>${dateText(o.created)} · ${o.method === 'free' ? 'Miễn phí' : o.method === 'wallet' ? 'Ví ProMart' : o.method === 'payos' ? 'payOS' : 'Đơn thử nghiệm'}</small>
-      ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}</summary><small>${p.months} tháng · ${money(p.price)} mỗi gói · ${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
+      ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}</summary><small>${planTerm.label(p)} · ${money(p.price)} mỗi gói · ${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
       ${o.discount ? `<small>Mã ${escapeText(o.voucher)} · Giảm ${money(o.discount)}</small>` : ''}
       <div class="row"><b>${money(o.total)}</b>
       ${o.code ? `<button class="outline" data-do="payment" data-id="${o.code}">${o.status === 'pending' ? 'Thanh toán' : 'Giao dịch'}</button>` : ''}

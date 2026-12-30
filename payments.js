@@ -1,3 +1,4 @@
+const planTerm = require('./public/duration')
 const { randomInt, randomUUID } = require('node:crypto')
 const { PayOS } = require('@payos/node')
 const QRCode = require('qrcode')
@@ -73,7 +74,7 @@ function quote(data, products, email) {
       data.conditions &&
       (data.conditions[id]?.license !== item.license ||
         data.conditions[id]?.lead !== item.lead ||
-        data.conditions[id]?.months !== item.months)
+        !planTerm.same(data.conditions[id], item))
     )
       throw new ShopError(409, 'Điều kiện sản phẩm đã đổi. Vui lòng xem lại trước khi đặt hàng.')
     return { ...item, recipients: recipients(data, item, email) }

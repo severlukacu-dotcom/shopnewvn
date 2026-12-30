@@ -1318,6 +1318,108 @@ test('Google callback validates the browser, binds a verified identity once and 
   assert.equal((await db.one('users', { email: 'demo@gmail.com' })).gift, 'GOOGLE')
   assert.equal((await fetch(callback, options)).headers.get('location'), '/tai-khoan?google=error')
 })
+test('plan terms add calendar months in Vietnam before days and preserve old month-only orders', () => {
+  const term = require('../public/duration')
+  const mixed = { months: 1, days: 11 }
+  const short = { months: 0, days: 5 }
+  const vn = (date) => Date.parse(date + 'T01:15:00+07:00')
+  assert.equal(term.endAt(vn('2027-01-31'), mixed), vn('2027-03-11'))
+  assert.equal(term.endAt(vn('2028-01-31'), mixed), vn('2028-03-11'))
+  assert.equal(term.endAt(vn('2028-02-26'), short), vn('2028-03-02'))
+  assert.equal(term.endAt(vn('2028-02-29'), { months: 12 }), vn('2029-02-28'))
+  assert.equal(term.endAt(vn('2026-12-31'), short), vn('2027-01-05'))
+  assert.equal(term.label(mixed), '1 tháng 11 ngày')
+  assert.equal(term.label(short), '5 ngày')
+  assert.equal(term.label({ months: 3 }), '3 tháng')
+  assert.ok(term.same({ months: 3 }, { months: 3, days: 0 }))
+  assert.ok(!term.same(mixed, { months: 1 }))
+  assert.notEqual(term.key(mixed), term.key({ months: 0, days: 41 }))
+})
+
+test('day-only and mixed terms are distinct variants and survive checkout, delivery and later edits', async (t) => {
+  const { user, admin, item, save, gateway } = await deliveryShop(t, [randomUUID()])
+  const root = await item()
+  for (const [months, days] of [
+    [0, 0],
+    [-1, 2],
+    [1, -1],
+    [1, 1.5],
+    [0.5, 1],
+    [1, '5'],
+    [1, 367],
+    [121, 0],
+  ])
+    await save(root, { months, days }, 400)
+  const variant = {
+    ...root,
+    family: 0,
+    months: 1,
+    days: 11,
+    delivery: 'manual',
+    stock: 3,
+    rights: 'approved',
+    source: 'Test',
+    license: 'Personal',
+  }
+  const mixed = await admin('admin/products', variant, 201)
+  const short = await admin('admin/products', { ...variant, months: 0, days: 3 }, 201)
+  await admin('admin/products', variant, 400)
+  await save(root, { days: 11 }, 400)
+  await save(await item(short.id), { months: 1, days: 11 }, 400)
+  const listed = (await user('shop')).products
+  assert.equal(listed.find((p) => p.id === short.id).months, 0)
+  assert.equal(listed.find((p) => p.id === mixed.id).days, 11)
+  const cart = { 0: 1, [mixed.id]: 1, [short.id]: 1 }
+  const conditions = Object.fromEntries(
+    listed
+      .filter((p) => p.id in cart)
+      .map(({ id, license, lead, months, days }) => [id, { license, lead, months, days }]),
+  )
+  const request = { ...order('payos'), cart, amount: 447000, conditions }
+  await save(root, { days: 2 })
+  await user('payments', request, 409)
+  conditions[0].days = 2
+  const payment = await user('payments', request)
+  await save(await item(), { days: 8 })
+  await save(await item(mixed.id), { days: 10 })
+  await user('payos/webhook', await gateway.event(payment.code))
+  const receipt = await user('orders/' + payment.orderId + '/delivery')
+  const orderItems = (await user('orders'))[0].items
+  for (const items of [receipt.items, orderItems])
+    assert.deepEqual(
+      items.map((i) => [i.months, i.days]),
+      [
+        [1, 2],
+        [1, 11],
+        [0, 3],
+      ],
+    )
+})
+
+test('Excel import compares both term fields and still supports month-only templates', async (t) => {
+  const { browser, db } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const basic = { name: 'Flexible plan', price: 5000, desc: 'Test', category: 'AI', quantity: 1 }
+  const rows = [
+    { ...basic, months: 1 },
+    { ...basic, months: 1, days: 11 },
+    { ...basic, days: 5 },
+  ]
+  const batch = randomUUID()
+  await admin('admin/import', { batch, rows: [...rows, { ...rows[0], days: 0 }] }, 400)
+  await admin('admin/import', { batch, rows: [...rows, { ...basic, days: 0 }] }, 400)
+  await admin('admin/import', { batch, rows })
+  const items = (await admin('admin/dashboard')).products.filter((p) => p.name === basic.name)
+  assert.deepEqual(
+    items.map((p) => [p.months, p.days]),
+    [
+      [1, 0],
+      [1, 11],
+      [0, 5],
+    ],
+  )
+})
+
 test('duration variants use separate inventory, reject duplicate durations and keep original product unchanged', async (t) => {
   const { browser, db, user } = await shop(t)
   const { admin, item } = await manage(browser, db)

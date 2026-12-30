@@ -12,7 +12,7 @@ const productExtra = (p) => `
    .filter((x) => x.id !== p?.id && x.family == null)
    .map(
      (x) =>
-       `<option value="${x.id}" ${p?.family === x.id ? 'selected' : ''}>${escapeText(x.name)} · ${x.months} tháng</option>`,
+       `<option value="${x.id}" ${p?.family === x.id ? 'selected' : ''}>${escapeText(x.name)} · ${planTerm.label(x)}</option>`,
    )
    .join('')}</select></label></div>
  <small>Để thêm một thời hạn, tạo sản phẩm mới và chọn sản phẩm gốc. Mỗi thời hạn có giá và kho riêng.</small>
@@ -208,7 +208,7 @@ function designEditor() {
  ${adminField('Tiêu đề', 'title' + i, b?.title, 'text', 'maxlength="54"')}
  ${adminField('Nội dung', 'text' + i, b?.text, 'text', 'maxlength="100"')}
  ${picture('Ảnh minh họa', 'photo' + i, b?.photo)}
- <label>Khi nhấn nút<select name="target${i}">${[['catalog', 'Danh mục'], ['guide', 'Hướng dẫn'], ...data.products.map((p) => [String(p.id), p.name + ' ' + p.months + ' tháng'])].map(([id, title]) => `<option value="${id}" ${b?.target === id ? 'selected' : ''}>${escapeText(title)}</option>`).join('')}</select></label></details>`
+ <label>Khi nhấn nút<select name="target${i}">${[['catalog', 'Danh mục'], ['guide', 'Hướng dẫn'], ...data.products.map((p) => [String(p.id), p.name + ' ' + planTerm.label(p)])].map(([id, title]) => `<option value="${id}" ${b?.target === id ? 'selected' : ''}>${escapeText(title)}</option>`).join('')}</select></label></details>`
  }).join('')}`,
     'Lưu giao diện',
     async (f) => {

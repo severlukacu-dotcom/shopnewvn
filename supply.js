@@ -1,3 +1,4 @@
+const planTerm = require('./public/duration')
 const { randomUUID } = require('node:crypto')
 const { ShopError } = require('./database')
 const { limit } = require('./auth')
@@ -70,7 +71,7 @@ function install(app, db, fields, fulfillment) {
         await tx.insert('imports', { id: batch, created: Date.now(), actor: req.admin })
         const existing = await tx.rows('products')
         const byId = new Map(existing.map((p) => [p.id, p]))
-        const keys = new Set(existing.map((p) => p.name.trim().toLowerCase() + '/' + p.months))
+        const keys = new Set(existing.map((p) => p.name.trim().toLowerCase() + '/' + planTerm.key(p)))
         const touched = new Set()
         let next = existing.reduce((n, p) => Math.max(n, p.id + 1), 0)
         for (const [i, r] of rows.entries()) {
@@ -89,6 +90,7 @@ function install(app, db, fields, fulfillment) {
             if (lines.length && lines.length !== quantity) invalid('Số mã giao tự động phải khớp số lượng.')
             let product, values
             if (id != null) {
+              if (r.months != null || r.days != null) invalid('Khi cộng kho, để trống hai cột Tháng và Ngày.')
               const p = byId.get(id)
               if (!p || touched.has(id) || !quantity) invalid('ID không có, trùng dòng hoặc số lượng bằng 0.')
               if (r.version !== p.version) throw new ShopError(409, 'Tồn kho vừa thay đổi, hãy mở lại tệp.')
@@ -114,7 +116,8 @@ function install(app, db, fields, fulfillment) {
               values = fields({
                 name: r.name,
                 desc: r.desc,
-                months: r.months,
+                months: r.months ?? 0,
+                days: r.days ?? 0,
                 category: r.category,
                 logo: r.logo || 'package',
                 cost,
@@ -127,7 +130,7 @@ function install(app, db, fields, fulfillment) {
                 locked: false,
                 rights: 'pending',
               })
-              const unique = values.name.toLowerCase() + '/' + values.months
+              const unique = values.name.toLowerCase() + '/' + planTerm.key(values)
               if (keys.has(unique)) invalid('Trùng tên và thời hạn. Dùng ID nếu cần cộng kho.')
               keys.add(unique)
               values.supplier = await supplier(tx, r.supplier)

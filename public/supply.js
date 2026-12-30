@@ -22,7 +22,7 @@ function supplierList() {
      const items = data.products.filter((x) => x.supplier === s.id)
      return `<div class="plan-row"><div class="row"><b>${escapeText(s.name)}</b><button class="outline" data-vendor="${i}">Sửa</button></div>
  <small>${s.active ? 'Đang hợp tác' : 'Ngừng nhập'} · ${escapeText(s.contact)}</small><p>${escapeText(s.note)}</p>
- ${items.map((p) => `<button class="line-button" data-sku="${p.id}">${escapeText(p.name)} · ${p.months} tháng · ${p.cost == null ? 'Thiếu vốn' : money(p.cost)}${icon('chevron-right')}</button>`).join('') || '<small>Chưa gắn sản phẩm.</small>'}</div>`
+ ${items.map((p) => `<button class="line-button" data-sku="${p.id}">${escapeText(p.name)} · ${planTerm.label(p)} · ${p.cost == null ? 'Thiếu vốn' : money(p.cost)}${icon('chevron-right')}</button>`).join('') || '<small>Chưa gắn sản phẩm.</small>'}</div>`
    })
    .join('')}`,
   )
@@ -83,7 +83,7 @@ function confirmRestock(entries) {
   const list = entries
     .map(({ product, line, sheetRow, code }) => {
       const p = products.get(product)
-      const label = p ? p.name + ' · ' + p.months + ' tháng' : 'Sản phẩm #' + product
+      const label = p ? p.name + ' · ' + planTerm.label(p) : 'Sản phẩm #' + product
       const where = (sheetRow ? 'Hàng Excel ' + sheetRow + ' · ' : '') + 'Dòng mã ' + line
       return `<li><b>${escapeText(label)}</b><span>${escapeText(where)} · Đơn #${escapeText(code)}</span></li>`
     })
@@ -131,9 +131,9 @@ function importSheet() {
     'Nhập kho từ Excel',
     `
  <a class="outline" download href="/ProMart-nhap-kho.xlsx">${icon('download')}Tải mẫu Excel</a>
- <small>Tối đa 100 dòng ở trang tính đầu, định dạng .xlsx dưới 1 MB. Không nhập công thức. Sản phẩm mới được ẩn, chờ duyệt quyền phân phối.</small>
+ <small>Tối đa 100 dòng ở trang tính đầu, định dạng .xlsx dưới 1 MB. Để tạo gói chỉ theo ngày, điền cột Ngày và để trống cột Tháng. Vẫn dùng được mẫu cũ. Không nhập công thức. Sản phẩm mới được ẩn, chờ duyệt quyền phân phối.</small>
  <details class="admin-fold"><summary>Cộng kho sản phẩm có sẵn</summary><small>Chỉ nhập ID, số lượng, giá nhập mới (nếu đổi) và mã giao cho kho tự động. Mỗi mã một dòng trong cùng ô. Nếu có mã đã giao, chủ shop cần xác nhận trước khi nhập lại. Nếu bỏ qua nhà cung cấp, kho cũ giữ nguyên nguồn. Giá nhập là giá vốn cho mỗi gói, áp dụng cho đơn mới.</small>
- ${data.products.map((p) => `<small>#${p.id} · ${escapeText(p.name)} · ${p.months} tháng · Còn ${p.stock}</small>`).join('')}</details>
+ ${data.products.map((p) => `<small>#${p.id} · ${escapeText(p.name)} · ${planTerm.label(p)} · Còn ${p.stock}</small>`).join('')}</details>
  ${supplierField()}
  <label>Chọn tệp Excel<input type="file" id="xlsx" accept=".xlsx"></label>
  <div id="importInfo" aria-live="polite"></div><small role="alert" class="error"></small>
@@ -163,13 +163,18 @@ function importSheet() {
         throw Error('Không đọc được Excel. Hãy lưu lại theo mẫu .xlsx, không đặt mật khẩu.')
       }
       const [header, ...body] = sheets[0]?.data || sheets[0]?.rows || sheets
-      if (!Array.isArray(header) || !excelHeaders.every((h, i) => header[i] === h))
+      if (
+        !Array.isArray(header) ||
+        !excelHeaders.every((h, i) => header[i] === h) ||
+        (header[12] != null && header[12] !== 'Ngày')
+      )
         throw Error('Giữ nguyên tên và thứ tự các cột theo tệp mẫu.')
       if (!body.length || body.length > 100) throw Error('Cần 1–100 dòng dữ liệu.')
       const table = []
       for (const [index, cells] of body.entries()) {
         if (cells.every((v) => v == null || v === '')) continue
-        const [id, name, category, months, price, cost, quantity, desc, src, license, logo, units] = cells
+        const [id, name, category, months, price, cost, quantity, desc, src, license, logo, units, days] =
+          cells
         const p = id == null ? null : data.products.find((p) => p.id === id)
         const invalid = (msg) => {
           throw Error('Dòng ' + (index + 2) + ' · ' + msg)
@@ -177,7 +182,9 @@ function importSheet() {
         if (id != null && !p) invalid('Không tìm thấy ID sản phẩm.')
         if (!Number.isInteger(quantity) || quantity < (p ? 1 : 0) || quantity > 1000000)
           invalid('Số lượng không hợp lệ.')
-        if (p && [name, category, months, price, desc, src, license, logo].some((v) => v != null))
+        if (days != null && header[12] !== 'Ngày') invalid('Cột M cần có tiêu đề Ngày.')
+        const term = { months: months ?? 0, days: days ?? 0 }
+        if (p && [name, category, months, days, price, desc, src, license, logo].some((v) => v != null))
           invalid('Cộng kho chỉ điền ID, số lượng, giá nhập và mã giao nếu có.')
         if (
           !p &&
@@ -186,7 +193,7 @@ function importSheet() {
             !data.categories.includes(category) ||
             !Number.isInteger(price) ||
             price < 2000 ||
-            !Number.isInteger(months))
+            !planTerm.valid(term))
         )
           invalid('Kiểm tra tên, danh mục, thời hạn, mô tả và giá bán.')
         if (cost != null && (!Number.isInteger(cost) || cost < 0))
@@ -200,7 +207,7 @@ function importSheet() {
           id,
           name,
           category,
-          months,
+          ...(p ? {} : term),
           price,
           cost,
           quantity,
@@ -212,7 +219,7 @@ function importSheet() {
           version: p?.version,
         })
         table.push(
-          `<div class="plan-row"><b>${p ? 'Cộng kho #' + id : 'Tạo mới'} · ${escapeText(p?.name || name)}</b><small>+${quantity} gói · ${cost == null ? 'Không đổi giá vốn' : money(cost) + '/gói'} · ${count ? 'Tự động' : 'Thủ công'}</small></div>`,
+          `<div class="plan-row"><b>${p ? 'Cộng kho #' + id : 'Tạo mới'} · ${escapeText(p?.name || name)} · ${planTerm.label(p || term)}</b><small>+${quantity} gói · ${cost == null ? 'Không đổi giá vốn' : money(cost) + '/gói'} · ${count ? 'Tự động' : 'Thủ công'}</small></div>`,
         )
       }
       if (!rows.length) throw Error('Chưa có dòng sản phẩm.')

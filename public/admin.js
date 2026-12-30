@@ -79,18 +79,18 @@ function selectTab(name, filter = '') {
 function exportReport(rows) {
   // Summary data only. Do not export buyer emails, messages, or delivery codes.
   const summaries = {
-    products: ['Tên sản phẩm', 'Danh mục', 'Giá (VND)', 'Tháng', 'Có sẵn', 'Đang giữ', 'Trạng thái'],
+    products: ['Tên sản phẩm', 'Danh mục', 'Giá (VND)', 'Tháng', 'Ngày', 'Có sẵn', 'Đang giữ', 'Trạng thái'],
     orders: ['Đơn hàng', 'Ngày tạo', 'Sản phẩm', 'Tổng (VND)', 'Trạng thái'],
     transactions: ['Mã giao dịch', 'Ngày tạo', 'Loại', 'Phương thức', 'Số tiền (VND)', 'Trạng thái'],
   }
   const values = rows.map((r) =>
     tab === 'products'
-      ? [r.name, r.category, r.price, r.months, r.stock, r.reserved, inventory(r)]
+      ? [r.name, r.category, r.price, r.months, r.days ?? 0, r.stock, r.reserved, inventory(r)]
       : tab === 'orders'
         ? [
             r.code || r.id,
             dateText(r.created),
-            r.items.map((i) => i.name + ' × ' + i.q).join(', '),
+            r.items.map((i) => i.name + ' · ' + planTerm.label(i) + ' × ' + i.q).join(', '),
             r.total,
             r.state,
           ]
@@ -246,7 +246,8 @@ function table() {
           states[r.status],
           r.name,
           r.category,
-          r.items?.map((p) => p.name).join(' '),
+          r.months != null ? planTerm.label(r) : '',
+          r.items?.map((p) => p.name + ' ' + planTerm.label(p)).join(' '),
           r.items?.flatMap((p) => p.recipients || []).join(' '),
         ].join(' '),
       ).includes(filter),
@@ -272,7 +273,7 @@ function table() {
   const cells = rows.map((r) => {
     if (tab === 'products')
       return [
-        `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>#${r.id} · ${r.months} tháng · ${r.delivery === 'auto' ? 'Tự động' : 'Theo email'}</small></div></div>`,
+        `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>#${r.id} · ${planTerm.label(r)} · ${r.delivery === 'auto' ? 'Tự động' : 'Theo email'}</small></div></div>`,
         escapeText(r.category),
         `<b>${money(r.price)}</b>${r.old > r.price ? `<small><del>${money(r.old)}</del></small>` : ''}`,
         `<b class="stock-value">${r.stock.toLocaleString('vi-VN')}</b>${r.reserved ? '<small>Đang giữ ' + r.reserved + '</small>' : ''}`,
@@ -332,7 +333,7 @@ function table() {
       r.items
         .map(
           (p) =>
-            `<div class="fulfillment"><b>${escapeText(p.name)} × ${p.q}</b>${p.delivery === 'auto' ? `<small>${r.status === 'paid' ? 'Đã giao tự động' : 'Giao tự động'}</small>` : r.status === 'paid' ? `<small>Nâng cấp cho</small>${(p.recipients || [r.email]).map((email) => `<div class="recipient">${escapeText(email)}</div>`).join('')}` : '<small>Nâng cấp theo email</small>'}</div>`,
+            `<div class="fulfillment"><b>${escapeText(p.name)} × ${p.q}</b><small>${planTerm.label(p)}</small>${p.delivery === 'auto' ? `<small>${r.status === 'paid' ? 'Đã giao tự động' : 'Giao tự động'}</small>` : r.status === 'paid' ? `<small>Nâng cấp cho</small>${(p.recipients || [r.email]).map((email) => `<div class="recipient">${escapeText(email)}</div>`).join('')}` : '<small>Nâng cấp theo email</small>'}</div>`,
         )
         .join(''),
       money(r.total) +
@@ -497,9 +498,16 @@ function editProduct(p) {
         .join('')}</select></label>
       <label>Giá bán (đ)<input type="number" required min="2000" max="100000000" name="price" placeholder="99000" value="${p?.price || ''}"></label>
       <label>Giá gốc (đ)<input type="number" min="2000" max="100000000" name="old" placeholder="Không bắt buộc" value="${p?.old > p?.price ? p.old : ''}"></label>
-      <label>Thời hạn (tháng)<input type="number" required name="months" min="1" max="120" value="${p?.months || 1}"></label>
-      <label id="manualStock">Số lượng có sẵn<input type="number" required name="stock" inputmode="numeric" min="0" max="1000000" step="1" value="${p?.stock ?? 0}"></label>
     </div>
+    <div class="hint term-editor" role="group" aria-labelledby="termHeading">
+      <div class="row"><b id="termHeading">Thời hạn</b><strong id="termPreview" aria-live="polite"></strong></div>
+      <div class="field-pair">
+        <label>Tháng<input type="number" inputmode="numeric" name="months" min="0" max="${planTerm.maxMonths}" step="1" placeholder="0" value="${p?.months ?? 1}" aria-describedby="termHelp"></label>
+        <label>Ngày<input type="number" inputmode="numeric" name="days" min="0" max="${planTerm.maxDays}" step="1" placeholder="0" value="${p?.days ?? 0}" aria-describedby="termHelp"></label>
+      </div>
+      <small id="termHelp">Gói chỉ tính theo ngày thì để trống ô tháng hoặc nhập 0.</small>
+    </div>
+    <label id="manualStock">Số lượng có sẵn<input type="number" required name="stock" inputmode="numeric" min="0" max="1000000" step="1" value="${p?.stock ?? 0}"></label>
     ${productExtra(p)}
     <label>Cách giao gói Pro<select name="delivery">
       ${option('manual', 'Nâng cấp thủ công theo email', p?.delivery || 'manual')}
@@ -550,6 +558,7 @@ function editProduct(p) {
         price: +f.price,
         old: f.old ? +f.old : null,
         months: +f.months,
+        days: +f.days,
         stock: f.delivery === 'auto' ? 0 : +f.stock,
         units: f.delivery === 'auto' ? f.units : undefined,
         active: f.active === 'on',
@@ -573,7 +582,16 @@ function editProduct(p) {
       .map((src) => `<img class="preview-img" width="74" alt="Ảnh sản phẩm" src="${src}">`)
       .join('')
   }
-  const { delivery, stock, units } = form.elements
+  const { delivery, stock, units, months, days } = form.elements
+  function updateTerm() {
+    const term = { months: +months.value, days: +days.value }
+    const valid = planTerm.valid(term) && !months.validity.badInput && !days.validity.badInput
+    const message = term.months === 0 && term.days === 0 ? 'Tối thiểu 1 ngày' : 'Kiểm tra lại thời hạn'
+    days.setCustomValidity(valid ? '' : message)
+    $('#termPreview').textContent = valid ? planTerm.label(term) : message
+  }
+  days.oninput = months.oninput = updateTerm
+  updateTerm()
   if (p?.delivery === 'auto') stock.value = 0
   function updateBatch() {
     const count = units.value.split(/\r?\n/).filter((v) => v.trim()).length

@@ -88,6 +88,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
   for (const [table, column] of [
     ['admins', 'managed'],
     ['products', 'stock'],
+    ['products', 'days'],
     ['products', 'locked'],
     ['products', 'reserved'],
     ['payments', 'held'],

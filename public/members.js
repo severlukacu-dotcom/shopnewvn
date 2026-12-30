@@ -4,13 +4,7 @@ function memberships(purchases) {
   for (const o of purchases.filter((o) => o.status === 'paid')) {
     for (const item of o.items) {
       const start = item.delivery === 'auto' ? o.paidAt : o.completed
-      const when = new Date(start || 0)
-      // Calendar months in Vietnam, including shorter months.
-      const d = new Date(+when + 7 * 3600000)
-      const date = d.getUTCDate()
-      d.setUTCMonth(d.getUTCMonth() + item.months + 1, 0)
-      d.setUTCDate(Math.min(date, d.getUTCDate()))
-      const end = start ? +d - 7 * 3600000 : null
+      const end = start ? planTerm.endAt(start, item) : null
       const days = end ? Math.ceil((end - timetable()) / day) : null
       rows.push({ o, item, start, end, days, soon: end && days > 0 && days <= 3 })
     }
@@ -53,12 +47,12 @@ function myPlans({ purchases }) {
           const availableNow = shop.products.find(
             (p) =>
               p.id === item.id &&
-              p.months === item.months &&
+              planTerm.same(p, item) &&
               p.name === item.name &&
               p.delivery === item.delivery,
           )
           return `<div class="plan-row" data-plan-status="${group({ end, days, soon })}"><div class="row"><b>${escapeText(item.name)} × ${item.q}</b>${badge(soon ? 'pending' : days > 0 ? 'paid' : '', end ? (days > 0 ? 'Còn ' + days + ' ngày' : 'Đã hết hạn') : o.state === 'Hoàn tất' ? 'Chưa rõ ngày giao' : 'Chờ nâng cấp')}</div>
- <small>Đơn #${o.code} · ${item.months} tháng${end ? ' · Từ ' + dateText(start) + ' đến ' + dateText(end) : ''}</small>
+ <small>Đơn #${o.code} · ${planTerm.label(item)}${end ? ' · Từ ' + dateText(start) + ' đến ' + dateText(end) : ''}</small>
  ${end ? `<progress class="plan-meter" aria-label="Thời hạn còn lại" value="${Math.max(0, Math.min(end - start, end - timetable()))}" max="${end - start}"></progress>` : ''}
  <div class="order-actions"><button data-do="receive" data-id="${escapeText(o.id)}">${icon('package')}Nhận gói</button>
  <button data-do="warranty" data-id="${o.id}:${item.id}">${icon('shield-check')}Bảo hành</button>
@@ -73,6 +67,9 @@ function renewPlan(value) {
   const [id, pid] = value.split(':')
   const item = personalData.purchases.find((o) => o.id === id)?.items.find((p) => p.id === +pid)
   if (!item) return
+  const product = shop.products.find((p) => p.id === item.id)
+  if (!product || !planTerm.same(product, item))
+    return notify('Thời hạn đã thay đổi. Hãy chọn lại gói phù hợp.')
   checkoutVoucher = ''
   deliveryEmails = { [pid]: item.recipients || [] }
   checkout({ [pid]: item.q }, false, true)
@@ -88,7 +85,7 @@ function inboxItems({ purchases, member, purse }) {
     if (o.status === 'paid')
       items.push({
         title: 'Đã thanh toán đơn #' + o.code,
-        body: o.items.map((p) => p.name).join(', ') + ' · ' + money(o.total),
+        body: o.items.map((p) => p.name + ' · ' + planTerm.label(p)).join(', ') + ' · ' + money(o.total),
         at: o.paidAt || o.created,
         tab: 'don-hang',
       })
@@ -118,7 +115,7 @@ function inboxItems({ purchases, member, purse }) {
     items.push({
       title: 'Sắp hết hạn · ' + p.item.name,
       body: 'Còn ' + p.days + ' ngày. Hạn dự kiến ' + dateText(p.end),
-      at: p.end - day * 3,
+      at: Math.max(p.start, p.end - day * 3),
       tab: 'goi-pro',
     })
   return items.sort((a, b) => b.at - a.at)
@@ -193,7 +190,7 @@ async function warrantyForm(value) {
  ${open.map((c) => `<b>${escapeText(c.product_name || 'Cả đơn')} · ${caseTitle(c)}</b><p>${escapeText(c.issue)}</p><p>${escapeText(c.reply)}</p>`).join('')}
  ${
    items.length && !active
-     ? `<form id="claim"><label>Gói cần bảo hành<select name="product">${items.map((p) => `<option value="${p.id}" ${selected && p.id === +pid ? 'selected' : ''}>${escapeText(p.name)} · ${p.months} tháng</option>`).join('')}</select></label>
+     ? `<form id="claim"><label>Gói cần bảo hành<select name="product">${items.map((p) => `<option value="${p.id}" ${selected && p.id === +pid ? 'selected' : ''}>${escapeText(p.name)} · ${planTerm.label(p)}</option>`).join('')}</select></label>
  <label>Mô tả vấn đề<textarea name="issue" maxlength="1200" rows="5" required></textarea></label><small>Không gửi mật khẩu, OTP hay mã kích hoạt.</small><button class="primary">Gửi yêu cầu</button></form>`
      : ''
  }
@@ -220,7 +217,7 @@ async function reviewOrder(id) {
   if (!order) return
   show(
     'Đánh giá sản phẩm',
-    `<form id="rating"><label>Gói đã mua<select name="product">${order.items.map((p) => `<option value="${p.id}">${escapeText(p.name)} · ${p.months} tháng</option>`).join('')}</select></label>
+    `<form id="rating"><label>Gói đã mua<select name="product">${order.items.map((p) => `<option value="${p.id}">${escapeText(p.name)} · ${planTerm.label(p)}</option>`).join('')}</select></label>
  <div class="stars">${[1, 2, 3, 4, 5].map((i) => `<button type="button" aria-label="${i} sao" data-star="${i}">★</button>`).join('')}</div>
  <label>Nhận xét công khai<textarea rows="4" maxlength="400" name="note"></textarea></label><small>Mỗi tài khoản có một đánh giá cho mỗi gói. Không chia sẻ thông tin cá nhân.</small><button class="primary">Lưu đánh giá</button></form>`,
   )
