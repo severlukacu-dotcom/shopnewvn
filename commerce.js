@@ -1,3 +1,4 @@
+const gemRules = require('./public/gems')
 const { ShopError } = require('./database')
 const { limit, customer } = require('./auth')
 const sharp = require('sharp')
@@ -114,10 +115,12 @@ function installPublic(app, db, products) {
     const list = await products.list()
     let subtotal = 0
     for (const [id, q] of Object.entries(cart)) {
-      const p = list.find((p) => String(p.id) === id)
-      if (!p || p.locked || !Number.isInteger(q) || q < 1 || q > 20 || q > p.stock)
-        invalid('Vui lòng tải lại sản phẩm.')
-      subtotal += p.price * q
+      const p = gemRules.line(
+        list.find((p) => String(p.id) === id),
+        q,
+      )
+      if (!p || p.locked || p.q > p.stock) invalid('Vui lòng tải lại sản phẩm.')
+      subtotal += p.price * p.q
     }
     res.json({ subtotal, ...(await discount(db, code(voucher), subtotal, false, req.email)) })
   })

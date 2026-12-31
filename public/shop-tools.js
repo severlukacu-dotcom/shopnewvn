@@ -61,13 +61,15 @@ function compare(a, b) {
       )
       .join('')
   function unitPrice(p) {
+    if (p.gemTiers) return 'Gói 40.000 ngọc'
+    if (left.gemTiers || right.gemTiers) return planTerm.label(p)
     if (!left.days && !right.days) return money(Math.round(p.price / p.months)) + '/tháng'
     const span = (planTerm.endAt(shop.serverTime, p) - shop.serverTime) / 86400000
     return '≈ ' + money(Math.round(p.price / span)) + '/ngày'
   }
   const card = (
     p,
-  ) => `<div><select aria-label="Chọn sản phẩm so sánh">${options(p.id)}</select>${cover(p)}<b>${money(p.price)}</b><small>${unitPrice(p)}</small>
+  ) => `<div><select aria-label="Chọn sản phẩm so sánh">${options(p.id)}</select>${cover(p)}<b>${listedPrice(p)}</b><small>${unitPrice(p)}</small>
  <p>${escapeText(p.desc)}</p><div>${stockLabel(p)}</div><b>${planTerm.label(p)} · ${p.delivery === 'auto' ? 'Tự động' : 'Qua email'}</b>${conditions(p)}${salesInfo(p)}
  <button class="primary" data-do="detail" data-id="${p.id}">Chi tiết</button></div>`
   if (shop.products.length < 2) return notify('Cần ít nhất hai gói để so sánh.')
@@ -180,7 +182,7 @@ function bot() {
         (products.length ? products : shop.products)
           .map(
             (p) =>
-              `<button data-do="detail" data-id="${p.id}">${escapeText(p.name)} · ${planTerm.label(p)} · ${money(p.price)} · ${stockText(p)}</button>`,
+              `<button data-do="detail" data-id="${p.id}">${escapeText(p.name)} · ${planTerm.label(p)} · ${listedPrice(p)} · ${stockText(p)}</button>`,
           )
           .join('') || 'Chưa có gói mở bán.'
     else if (/thanh toan|chuyen khoan|nap|qr|vi tien/.test(q))

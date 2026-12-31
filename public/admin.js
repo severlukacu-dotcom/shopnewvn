@@ -275,7 +275,7 @@ function table() {
       return [
         `<div class="prod"><div class="prod-logo">${r.logo === 'package' ? icon('package') : `<s style="--icon:url(/icons/${r.logo}.svg)"></s>`}</div><div><b>${escapeText(r.name)}</b><small>#${r.id} · ${planTerm.label(r)} · ${r.delivery === 'auto' ? 'Tự động' : 'Theo email'}</small></div></div>`,
         escapeText(r.category),
-        `<b>${money(r.price)}</b>${r.old > r.price ? `<small><del>${money(r.old)}</del></small>` : ''}`,
+        `<b>${r.gemTiers ? 'Từ ' : ''}${money(r.price)}</b>${r.old > r.price ? `<small><del>${money(r.old)}</del></small>` : ''}`,
         `<b class="stock-value">${r.stock.toLocaleString('vi-VN')}</b>${r.reserved ? '<small>Đang giữ ' + r.reserved + '</small>' : ''}`,
         !r.active
           ? badge('', 'Đã ẩn')
@@ -333,7 +333,7 @@ function table() {
       r.items
         .map(
           (p) =>
-            `<div class="fulfillment"><b>${escapeText(p.name)} × ${p.q}</b><small>${planTerm.label(p)}</small>${p.delivery === 'auto' ? `<small>${r.status === 'paid' ? 'Đã giao tự động' : 'Giao tự động'}</small>` : r.status === 'paid' ? `<small>Nâng cấp cho</small>${(p.recipients || [r.email]).map((email) => `<div class="recipient">${escapeText(email)}</div>`).join('')}` : '<small>Nâng cấp theo email</small>'}</div>`,
+            `<div class="fulfillment"><b>${escapeText(p.name)} × ${p.q}</b><small>${planTerm.label(p)}</small>${p.delivery === 'auto' ? `<small>${r.status === 'paid' ? 'Đã giao tự động' : 'Giao tự động'}</small>` : r.status === 'paid' ? `<small>${p.gemOrder ? 'Nạp ngọc cho' : 'Nâng cấp cho'}</small>${(p.recipients || [r.email]).map((email) => `<div class="recipient">${escapeText(email)}</div>`).join('')}` : p.gemOrder ? '<small>Nạp ngọc theo email</small>' : '<small>Nâng cấp theo email</small>'}</div>`,
         )
         .join(''),
       money(r.total) +
@@ -342,7 +342,9 @@ function table() {
         '</small>' +
         (r.voucher ? `<small>${escapeText(r.voucher)} · −${money(r.discount)}</small>` : ''),
       badge(r.status, r.state),
-      complete ? `<button class="primary" data-complete="${r.id}">Đã nâng cấp</button>` : check,
+      complete
+        ? `<button class="primary" data-complete="${r.id}">${r.items.some((p) => p.gemOrder) ? 'Đã giao đủ' : 'Đã nâng cấp'}</button>`
+        : check,
     ]
   })
   $('#records').innerHTML =
@@ -377,8 +379,7 @@ root.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-check],[data-complete]')
   if (!b) return
   const id = b.dataset.complete
-  if (id && !confirm('Bạn đã nâng cấp tất cả email trong đơn này? Chỉ xác nhận khi khách đã được cấp quyền.'))
-    return
+  if (id && !confirm('Bạn đã giao đủ các mục trong đơn cho đúng email, kể cả phần tặng thêm?')) return
   b.disabled = true
   try {
     await api(id ? 'admin/orders/' + id + '/complete' : 'admin/payments/' + b.dataset.check + '/check', {})
@@ -484,6 +485,22 @@ function reply(order) {
   const messages = $('.thread')
   messages.scrollTop = messages.scrollHeight
 }
+function gemFields(p) {
+  return `<div class="hint gem-editor">
+    <b>Bảng giá Ngọc Duolingo</b>
+    <small>Giá và thưởng của số lượng tự nhập được tính đều giữa hai mốc gần nhất. Mỗi lần nạp trừ một lượt trong kho.</small>
+    ${p.gemTiers
+      .map(
+        (tier, i) => `<b>${gemRules.bases[i].toLocaleString('vi-VN')} ngọc</b>
+      <div class="field-pair">
+        ${adminField('Giá (đ)', 'gemPrice' + i, tier.price, 'number', 'min="2000" max="100000000" required')}
+        ${adminField('Ngọc tặng', 'gemBonus' + i, tier.bonus, 'number', 'min="0" max="100000" required')}
+      </div>`,
+      )
+      .join('')}
+    <small>Mốc sau phải có giá và ngọc tặng bằng hoặc cao hơn mốc trước.</small>
+  </div>`
+}
 function editProduct(p) {
   const option = (value, text, current) =>
     `<option value="${escapeText(value)}" ${current === value ? 'selected' : ''}>${escapeText(text)}</option>`
@@ -496,20 +513,28 @@ function editProduct(p) {
       <label>Biểu tượng<select name="logo">${Object.entries(data.logos)
         .map(([k, v]) => option(k, v, p?.logo))
         .join('')}</select></label>
-      <label>Giá bán (đ)<input type="number" required min="2000" max="100000000" name="price" placeholder="99000" value="${p?.price || ''}"></label>
-      <label>Giá gốc (đ)<input type="number" min="2000" max="100000000" name="old" placeholder="Không bắt buộc" value="${p?.old > p?.price ? p.old : ''}"></label>
+      ${
+        p?.gemTiers
+          ? ''
+          : `<label>Giá bán (đ)<input type="number" required min="2000" max="100000000" name="price" placeholder="99000" value="${p?.price || ''}"></label>
+      <label>Giá gốc (đ)<input type="number" min="2000" max="100000000" name="old" placeholder="Không bắt buộc" value="${p?.old > p?.price ? p.old : ''}"></label>`
+      }
     </div>
-    <div class="hint term-editor" role="group" aria-labelledby="termHeading">
+    ${
+      p?.gemTiers
+        ? gemFields(p)
+        : `<div class="hint term-editor" role="group" aria-labelledby="termHeading">
       <div class="row"><b id="termHeading">Thời hạn</b><strong id="termPreview" aria-live="polite"></strong></div>
       <div class="field-pair">
         <label>Tháng<input type="number" inputmode="numeric" name="months" min="0" max="${planTerm.maxMonths}" step="1" placeholder="0" value="${p?.months ?? 1}" aria-describedby="termHelp"></label>
         <label>Ngày<input type="number" inputmode="numeric" name="days" min="0" max="${planTerm.maxDays}" step="1" placeholder="0" value="${p?.days ?? 0}" aria-describedby="termHelp"></label>
       </div>
       <small id="termHelp">Gói chỉ tính theo ngày thì để trống ô tháng hoặc nhập 0.</small>
-    </div>
-    <label id="manualStock">Số lượng có sẵn<input type="number" required name="stock" inputmode="numeric" min="0" max="1000000" step="1" value="${p?.stock ?? 0}"></label>
+    </div>`
+    }
+    <label id="manualStock">${p?.gemTiers ? 'Số lượt nạp có sẵn' : 'Số lượng có sẵn'}<input type="number" required name="stock" inputmode="numeric" min="0" max="1000000" step="1" value="${p?.stock ?? 0}"></label>
     ${productExtra(p)}
-    <label>Cách giao gói Pro<select name="delivery">
+    <label ${p?.gemTiers ? 'hidden' : ''}>Cách giao gói Pro<select name="delivery">
       ${option('manual', 'Nâng cấp thủ công theo email', p?.delivery || 'manual')}
       ${option('auto', 'Giao tự động từ kho', p?.delivery)}
     </select></label>
@@ -519,7 +544,7 @@ function editProduct(p) {
       ${p && data.role === 'owner' ? '<small>Đã mua thử? Dán lại dòng cũ và bấm Lưu thay đổi để kiểm tra đơn trước khi nhập lại.</small>' : ''}
       <small>Mỗi lần nhập tối đa 50 dòng, mỗi dòng 1.500 ký tự. Khách nhận một dòng cho mỗi gói sau khi trả tiền. Nội dung được mã hóa và không hiện lại ở trang quản trị.</small>
     </div>
-    <div id="manualNote" class="hint">Khách nhập email nhận gói. Bạn nâng cấp tại nhà cung cấp rồi xác nhận trong Đơn hàng.${p?.delivery === 'auto' ? ' Hàng chưa giao vẫn được giữ riêng khi bạn chuyển cách giao.' : ''}</div>
+    <div id="manualNote" class="hint">${p?.gemTiers ? 'Khách nhập email Duolingo. Nạp đủ tổng ngọc ghi trên đơn rồi bấm Đã giao đủ.' : 'Khách nhập email nhận gói. Bạn nâng cấp tại nhà cung cấp rồi xác nhận trong Đơn hàng.'}${p?.delivery === 'auto' ? ' Hàng chưa giao vẫn được giữ riêng khi bạn chuyển cách giao.' : ''}</div>
     <div class="stock-hint" id="manualHint"><small>Đang giữ ${p?.reserved || 0} cho đơn chờ thanh toán. Nhập 0 để báo hết hàng.</small>
       <button id="soldOut" type="button">Đặt hết hàng</button></div>
     <div class="field-pair flags">
@@ -537,7 +562,7 @@ function editProduct(p) {
     <label>Mô tả ngắn<textarea name="desc" required maxlength="1000" rows="3" placeholder="Quyền lợi và điều kiện sử dụng">${escapeText(p?.desc || '')}</textarea></label>
     ${specEditorMarkup()}
     <label>Điều kiện cấp phép và sử dụng<textarea name="license" rows="3" maxlength="800" placeholder="Nguồn cấp, đối tượng, khu vực, giới hạn thiết bị và hướng dẫn kích hoạt">${escapeText(p?.license || '')}</textarea></label>
-    <label id="leadLabel">Thời gian nâng cấp dự kiến<input name="lead" maxlength="100" value="${escapeText(p?.lead || '')}" placeholder="Nhập thời gian bạn có thể thực hiện"></label>
+    <label id="leadLabel">Thời gian giao dự kiến<input name="lead" maxlength="100" value="${escapeText(p?.lead || '')}" placeholder="Nhập thời gian bạn có thể thực hiện"></label>
     <div class="hint">Chỉ bán sản phẩm có quyền phân phối. Không đưa mã kích hoạt hoặc mật khẩu vào các trường công khai. <a class="legal-link" target="_blank" rel="noopener" href="/chinh-sach#ban-quyen">Xem điều khoản bản quyền</a></div>
     <small>Để trống giá gốc nếu không giảm giá. Các đơn đã tạo giữ nguyên giá khi đặt.</small>`,
     p ? 'Lưu thay đổi' : 'Thêm sản phẩm',
@@ -555,10 +580,14 @@ function editProduct(p) {
         ...f,
         media: { images, video: f.video.trim(), spec },
         ...extraValues(f),
-        price: +f.price,
-        old: f.old ? +f.old : null,
-        months: +f.months,
-        days: +f.days,
+        ...(p?.gemTiers
+          ? {
+              gemTiers: gemRules.bases.map((_, i) => ({
+                price: +f['gemPrice' + i],
+                bonus: +f['gemBonus' + i],
+              })),
+            }
+          : { price: +f.price, old: f.old ? +f.old : null, months: +f.months, days: +f.days }),
         stock: f.delivery === 'auto' ? 0 : +f.stock,
         units: f.delivery === 'auto' ? f.units : undefined,
         active: f.active === 'on',
@@ -590,8 +619,10 @@ function editProduct(p) {
     days.setCustomValidity(valid ? '' : message)
     $('#termPreview').textContent = valid ? planTerm.label(term) : message
   }
-  days.oninput = months.oninput = updateTerm
-  updateTerm()
+  if (!p?.gemTiers) {
+    days.oninput = months.oninput = updateTerm
+    updateTerm()
+  }
   if (p?.delivery === 'auto') stock.value = 0
   function updateBatch() {
     const count = units.value.split(/\r?\n/).filter((v) => v.trim()).length

@@ -16,6 +16,8 @@ function recipients(data, item, buyer) {
     if (addresses !== undefined) throw new ShopError(409, 'Cách giao hàng đã đổi. Hãy tải lại giỏ hàng.')
     return []
   }
+  if (item.gemOrder && !Array.isArray(addresses))
+    throw new ShopError(400, 'Nhập email tài khoản Duolingo nhận ngọc.')
   if (data.recipients === undefined) return Array(item.q).fill(buyer)
   if (!Array.isArray(addresses) || addresses.length !== item.q)
     throw new ShopError(400, 'Mỗi gói nâng cấp cần một email nhận hàng.')
@@ -231,6 +233,7 @@ async function delivery(db, secret) {
         months,
         days,
         delivery: 'manual',
+        ...(item.gemOrder ? { gemOrder: item.gemOrder } : {}),
         emails: item.recipients || [order.email],
         complete: order.state === 'Hoàn tất',
       }

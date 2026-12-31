@@ -1,3 +1,4 @@
+const gemRules = require('./public/gems')
 const planTerm = require('./public/duration')
 const { randomInt, randomUUID } = require('node:crypto')
 const { PayOS } = require('@payos/node')
@@ -64,10 +65,12 @@ function quote(data, products, email) {
     throw new ShopError(400, 'Phương thức hoặc giỏ hàng không hợp lệ.')
   }
   const items = Object.entries(data.cart).map(([id, q]) => {
-    if (!/^(0|[1-9]\d*)$/.test(id) || !products[id] || !Number.isInteger(q) || q < 1 || q > 20) {
+    const item = /^(0|[1-9]\d*)$/.test(id) && gemRules.line(products[id], q)
+    if (!item && products[id]?.gemTiers)
+      throw new ShopError(409, 'Số ngọc, giá hoặc ngọc tặng không khớp. Hãy chọn lại gói.')
+    if (!item) {
       throw new ShopError(400, 'Sản phẩm hoặc số lượng không hợp lệ.')
     }
-    const item = { ...products[id], q }
     if (data.modes && data.modes[id] !== item.delivery)
       throw new ShopError(409, 'Cách giao hàng đã thay đổi. Vui lòng kiểm tra lại.')
     if (
@@ -164,7 +167,7 @@ function payments(db, settings, catalog) {
             Object.keys(data.cart).length === previous.length &&
             previous.every(
               (p) =>
-                data.cart[p.id] === p.q &&
+                gemRules.matches(p, data.cart[p.id]) &&
                 (!p.recipients ||
                   JSON.stringify(p.recipients) === JSON.stringify(recipients(data, p, email))),
             )

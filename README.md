@@ -29,6 +29,14 @@ Trong **Sản phẩm**, chọn **Thêm sản phẩm** hoặc **Sửa**. Danh m�
 - Với gói theo email, **Đặt hết hàng** đặt số lượng về 0 sau khi bấm lưu. Gói tự động báo hết hàng khi kho không còn dòng nào khả dụng. Bỏ chọn **Hiện trên cửa hàng** để ẩn hẳn sản phẩm.
 - **Đang giữ** là số lượng đã dành cho đơn chờ thanh toán, không nằm trong số lượng có sẵn. Tồn kho được giữ khi tạo đơn và được hoàn lại sau khi tạo liên kết thất bại hoặc khi payOS xác nhận hủy, hết hạn hay thất bại. Chuyển tiền muộn sau khi trả hàng về kho phải được đối soát thủ công. Dùng **Khóa** nếu cần ngừng bán cả khi đơn cũ được trả hàng về kho.
 
+### Ngọc Duolingo
+
+Mở `/?product=ngoc-duolingo` để thử bảng giá. Khi khởi tạo, cửa hàng thêm sản phẩm một lần, hiển thị giá, đặt tồn kho về 0 và chờ xác minh quyền phân phối. Các lần triển khai sau giữ nguyên cấu hình đã lưu.
+
+- Vào **Sản phẩm → Ngọc Duolingo → Sửa**. Điền nguồn và điều kiện sử dụng, xác minh quyền phân phối rồi nhập số lượt nạp có sẵn. Mỗi đơn có tối đa một lần nạp cho một email Duolingo và giữ một lượt trong kho.
+- Ba mốc 40.000, 60.000 và 100.000 ngọc có giá mặc định lần lượt 20.000đ, 30.000đ và 40.000đ, tặng 3.000, 6.500 và 6.500 ngọc. Có thể sửa giá và thưởng tại từng mốc. Giá và thưởng cho số lượng khác tăng đều giữa hai mốc liền kề, làm tròn đến đồng và ngọc gần nhất.
+- Sau khi đơn đã thanh toán, vào **Đơn hàng**, kiểm tra email Duolingo và tổng số ngọc gồm cả phần tặng. Chỉ xác nhận **Đã giao đủ** sau khi nạp xong. Không yêu cầu mật khẩu hoặc OTP. Khách xem lại trong **Đơn hàng**. Gói nạp một lần không có ngày hết hạn.
+
 ## Giao gói Pro
 
 Vào **Sản phẩm → Sửa → Cách giao gói Pro** để chọn riêng cho từng sản phẩm. Các sản phẩm có từ trước mặc định nâng cấp theo email. Đơn đã đặt giữ nguyên cách giao. Chờ xử lý hết đơn đang giữ hàng trước khi đổi cách giao của sản phẩm.

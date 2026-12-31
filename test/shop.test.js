@@ -1318,6 +1318,112 @@ test('Google callback validates the browser, binds a verified identity once and 
   assert.equal((await db.one('users', { email: 'demo@gmail.com' })).gift, 'GOOGLE')
   assert.equal((await fetch(callback, options)).headers.get('location'), '/tai-khoan?google=error')
 })
+const gemRules = require('../public/gems')
+const gemTiers = [
+  { price: 20000, bonus: 3000 },
+  { price: 30000, bonus: 6500 },
+  { price: 40000, bonus: 6500 },
+]
+
+test('Duolingo interpolates on each interval and rounds only the final price and bonus', () => {
+  for (const [base, price, bonus] of [
+    [40000, 20000, 3000],
+    [40001, 20001, 3000],
+    [50000, 25000, 4750],
+    [60000, 30000, 6500],
+    [80000, 35000, 6500],
+    [100000, 40000, 6500],
+  ])
+    assert.deepEqual(gemRules.quote(gemTiers, base), { base, bonus, price, total: base + bonus })
+  for (const n of [null, 39999, 100001, 50000.5, '50000', NaN])
+    assert.equal(gemRules.quote(gemTiers, n), null)
+})
+
+test('Duolingo checks the email and price, holds one top-up and preserves its details after price changes', async (t) => {
+  const { user, browser, db, gateway } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  const gem = (await admin('admin/dashboard')).products.find((p) => p.gemTiers)
+  const { id } = gem
+  assert.deepEqual(gem.gemTiers, gemTiers)
+  const entry = { gems: 50000, bonus: 4750, price: 25000 }
+  const intent = {
+    ...order('payos'),
+    cart: { [id]: entry },
+    amount: 25000,
+    recipients: { [id]: ['learner@example.org'] },
+  }
+  await user('payments', intent, 409)
+  await save(gem, { delivery: 'auto' }, 400)
+  await save(gem, { gemTiers: gemTiers.slice(1) }, 400)
+  await save(gem, { gemTiers: [...gemTiers].reverse() }, 400)
+  await save(gem, { source: 'Test fixture', rights: 'approved', stock: 4, locked: false, active: true })
+  await user('payments', { ...intent, recipients: undefined }, 400)
+  await user('payments', { ...intent, recipients: { [id]: ['invalid'] } }, 400)
+  for (const value of [1, { ...entry, bonus: 7500 }, { ...entry, price: 20000 }, { ...entry, gems: 100001 }])
+    await user('payments', { ...intent, cart: { [id]: value } }, 409)
+  const payment = await user('payments', intent)
+  assert.equal((await user('payments', intent)).code, payment.code)
+  assert.equal((await item(id)).reserved, 1)
+  const updated = [{ price: 22000, bonus: 4000 }, ...gemTiers.slice(1)]
+  await save(await item(id), { gemTiers: updated })
+  await user('payments', { ...intent, key: randomUUID() }, 409)
+  await user('payos/webhook', await gateway.event(payment.code))
+  const receipt = 'orders/' + payment.orderId + '/delivery'
+  const delivered = (await user(receipt)).items[0]
+  const purchased = (await user('orders'))[0].items[0]
+  assert.equal(purchased.q, 1)
+  assert.equal(purchased.price, 25000)
+  assert.equal(purchased.gemTiers, undefined)
+  assert.deepEqual(purchased.gemOrder, { base: 50000, bonus: 4750, price: 25000, total: 54750 })
+  assert.deepEqual(delivered.gemOrder, purchased.gemOrder)
+  assert.deepEqual(delivered.emails, ['learner@example.org'])
+  assert.equal(delivered.complete, false)
+  await admin('admin/orders/' + payment.orderId + '/complete', {})
+  assert.equal((await user(receipt)).items[0].complete, true)
+  await createApp(db, gateway, {})
+  const gems = (await user('shop')).products.filter((p) => p.gemTiers)
+  assert.equal(gems.length, 1)
+  assert.equal(gems[0].stock, 3)
+  assert.deepEqual(gems[0].gemTiers, updated)
+})
+
+test('Duolingo and subscriptions share the same voucher and wallet totals', async (t) => {
+  const { user, browser, db, gateway } = await shop(t)
+  const { admin, save } = await manage(browser, db)
+  const gem = (await admin('admin/dashboard')).products.find((p) => p.gemTiers)
+  await save(gem, { source: 'Test fixture', rights: 'approved', stock: 1, locked: false, active: true })
+  await admin('admin/vouchers', {
+    id: 'GEM10',
+    kind: 'percent',
+    amount: 10,
+    starts: Date.now() - 1000,
+    ends: Date.now() + 3600000,
+    minimum: 0,
+    capacity: 2,
+    enabled: true,
+  })
+  const cart = { 1: 1, [gem.id]: { gems: 80000, bonus: 6500, price: 35000 } }
+  const request = {
+    ...order(),
+    cart,
+    voucher: 'GEM10',
+    amount: 66600,
+    recipients: { 1: [customer.email], [gem.id]: ['learner@example.org'] },
+  }
+  assert.deepEqual(await user('discount', request), {
+    voucher: 'GEM10',
+    subtotal: 74000,
+    discount: 7400,
+    amount: 66600,
+  })
+  const deposit = await user('payments', topup(100000))
+  await user('payos/webhook', await gateway.event(deposit.code))
+  await user('payments', request)
+  assert.equal((await user('wallet')).balance, 33400)
+  assert.equal((await user('orders'))[0].total, 66600)
+  assert.equal((await user('shop')).products.find((p) => p.id === gem.id).stock, 0)
+})
+
 test('plan terms add calendar months in Vietnam before days and preserve old month-only orders', () => {
   const term = require('../public/duration')
   const mixed = { months: 1, days: 11 }

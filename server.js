@@ -386,13 +386,16 @@ async function createApp(db, gateway, env = process.env) {
         { id, state: 'Đã thanh toán' },
         { state: 'Hoàn tất', completed: Date.now() },
       )
-      if (result)
+      if (result) {
+        const order = await tx.one('orders', { id })
+        const gems = JSON.parse(order.items).some((p) => p.gemOrder)
         await require('./notifications').queue(
           tx,
-          (await tx.one('orders', { id })).email,
-          'Gói của bạn đã được nâng cấp',
-          'goi-pro',
+          order.email,
+          gems ? 'Đơn nạp ngọc đã hoàn tất' : 'Gói của bạn đã được nâng cấp',
+          gems ? 'don-hang' : 'goi-pro',
         )
+      }
       return result
     })
     if (!ok) throw new ShopError(409, 'Chỉ có thể hoàn tất đơn đã thanh toán và chưa giao.')

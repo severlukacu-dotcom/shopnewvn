@@ -120,6 +120,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     ['warranties', 'product_name', 'TEXT'],
     ['support_messages', 'ticket', 'TEXT'],
     ['support_messages', 'stage', 'TEXT'],
+    ['products', 'gem_config', 'TEXT'],
     ['products', 'supplier', 'TEXT'],
     ['users', 'gift', 'TEXT'],
     ['vouchers', 'welcome', 'INTEGER'],

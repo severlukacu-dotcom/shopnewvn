@@ -3,6 +3,7 @@ function memberships(purchases) {
   const rows = []
   for (const o of purchases.filter((o) => o.status === 'paid')) {
     for (const item of o.items) {
+      if (item.gemOrder) continue
       const start = item.delivery === 'auto' ? o.paidAt : o.completed
       const end = start ? planTerm.endAt(start, item) : null
       const days = end ? Math.ceil((end - timetable()) / day) : null
@@ -91,10 +92,12 @@ function inboxItems({ purchases, member, purse }) {
       })
     if (o.completed && o.completed !== o.paidAt)
       items.push({
-        title: 'Đã nâng cấp đơn #' + o.code,
-        body: 'Kiểm tra trạng thái nhận gói.',
+        title: 'Đã giao đơn #' + o.code,
+        body: o.items.some((p) => p.gemOrder)
+          ? 'Kiểm tra số ngọc trong tài khoản Duolingo.'
+          : 'Kiểm tra trạng thái nhận gói.',
         at: o.completed,
-        tab: 'goi-pro',
+        tab: o.items.some((p) => p.gemOrder) ? 'don-hang' : 'goi-pro',
       })
     for (const msg of o.messages.filter((m) => m.author === 'shop'))
       items.push({ title: 'Phản hồi đơn #' + o.code, body: msg.text, at: msg.created, tab: 'ho-tro' })

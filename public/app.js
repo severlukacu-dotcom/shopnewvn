@@ -58,7 +58,12 @@ async function loadShop() {
   $('#saleInfo').textContent = sales ? sales + ' gói đang Flash Sale' : ''
   $('#demo').hidden = !shop.demo
   for (const [key, q] of Object.entries(cart)) {
-    const limit = available(shop.products.find((p) => String(p.id) === key))
+    const product = shop.products.find((p) => String(p.id) === key)
+    const limit = available(product)
+    if (product?.gemTiers) {
+      if (!limit || !gemRules.line(product, q)) delete cart[key]
+      continue
+    }
     if (!Number.isInteger(q) || q < 1 || !limit) delete cart[key]
     else cart[key] = Math.min(q, limit)
   }
@@ -78,7 +83,7 @@ async function loadShop() {
   render()
 }
 function syncHeader() {
-  $('#count').textContent = Object.values(cart).reduce((a, b) => a + b, 0)
+  $('#count').textContent = Object.values(cart).reduce((a, b) => a + (Number.isInteger(b) ? b : 1), 0)
   $('#username').textContent = shop.email ? 'Tài khoản' : 'Đăng nhập'
   $('#balance').textContent = shop.email && !hidden ? money(shop.balance) : '••• ••• đ'
   $('#eye').hidden = $('#balance').hidden = !shop.email
@@ -86,6 +91,7 @@ function syncHeader() {
   paint()
 }
 function cover(p) {
+  if (p.gemTiers) return '<div class="cover gem-cover"><img src="/gem.svg" alt="">Duolingo</div>'
   const [a, b] = palette(p).split(',')
   const index = brandIndex(p)
   const label =
@@ -93,14 +99,16 @@ function cover(p) {
   const discount = Math.round(100 - (p.price / p.old) * 100)
   return `<div class="cover c${index}" style="--a:${a};--b:${b}">${productIcon(p)}${escapeText(label)}${discount > 0 ? `<b class="sale">-${discount}%</b>` : ''}</div>`
 }
+const listedPrice = (p) => (p.gemTiers ? 'Từ ' : '') + money(p.price)
 const price = (p) =>
-  `<div class="price">${money(p.price)}${p.old > p.price ? ` <del>${money(p.old)}</del>` : ''}</div>`
+  `<div class="price">${listedPrice(p)}${p.old > p.price ? ` <del>${money(p.old)}</del>` : ''}</div>`
 function render() {
   const categories = ['Tất cả', 'Bán chạy', 'AI', 'Giải trí', 'Thiết kế', 'Công việc', 'Yêu thích']
+  if (shop.products.some((p) => p.category === 'Học tập')) categories.push('Học tập')
   $('#filters').innerHTML = categories
     .map(
       (c, i) =>
-        `<button data-do="category" data-id="${i}" aria-pressed="${category === i}" class="${category === i ? 'active' : ''}">${icon(['layout-grid', 'trending-up', 'sparkles', 'circle-play', 'palette', 'briefcase', 'heart'][i])}${c}</button>`,
+        `<button data-do="category" data-id="${i}" aria-pressed="${category === i}" class="${category === i ? 'active' : ''}">${icon(['layout-grid', 'trending-up', 'sparkles', 'circle-play', 'palette', 'briefcase', 'heart', 'graduation-cap'][i])}${c}</button>`,
     )
     .join('')
   const query = normalizeSearch($('#query').value)
@@ -156,16 +164,18 @@ function render() {
     <div class="info">
       <button class="product-name" data-do="detail" data-id="${p.id}">${escapeText(p.name)}</button>
       <small class="product-meta"><span>${icon('clock-3')} ${planTerm.label(p)}</span>${stockLabel(p)}</small>
-      <div class="deliver-label">${icon(p.delivery === 'auto' ? 'zap' : 'mail')}${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</div>
+      <div class="deliver-label">${icon(p.delivery === 'auto' ? 'zap' : 'mail')}${p.gemTiers ? 'Nạp theo email' : p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</div>
       ${salesInfo(p)}
       ${price(p)}
       ${variants(p).length > 1 ? `<button class="other-plans" data-do="detail" data-id="${p.id}">${variants(p).length} thời hạn · Chọn gói</button>` : ''}
       <div class="buy-row">
         ${
-          available(p)
-            ? `<button class="buy" data-do="buy" data-id="${p.id}">${icon('zap')} Mua ngay</button>
+          p.gemTiers
+            ? `<button class="buy" data-do="detail" data-id="${p.id}">${available(p) ? 'Chọn số ngọc' : 'Xem giá'} ${icon('arrow-right')}</button>`
+            : available(p)
+              ? `<button class="buy" data-do="buy" data-id="${p.id}">${icon('zap')} Mua ngay</button>
         <button aria-label="Thêm ${escapeText(p.name)}" class="add" data-do="add" data-id="${p.id}">${icon('shopping-cart')}</button>`
-            : `<button class="buy more" data-do="detail" data-id="${p.id}">Xem chi tiết ${icon('arrow-right')}</button>`
+              : `<button class="buy more" data-do="detail" data-id="${p.id}">Xem chi tiết ${icon('arrow-right')}</button>`
         }
       </div>
     </div></article>`,
@@ -186,7 +196,7 @@ function recentProducts(id) {
   $('#recentItems').innerHTML = products
     .map(
       (p) =>
-        `<button data-do="detail" data-id="${p.id}"><div class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</div><span>${escapeText(p.name)}<small>${money(p.price)} · ${stockText(p)}</small></span></button>`,
+        `<button data-do="detail" data-id="${p.id}"><div class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</div><span>${escapeText(p.name)}<small>${listedPrice(p)} · ${stockText(p)}</small></span></button>`,
     )
     .join('')
 }
@@ -247,9 +257,11 @@ function conditions(p) {
   return `<small class="license">${escapeText(deliveryTime(p))}${p.license ? '<br>' + escapeText(p.license) : ''}</small>`
 }
 function detail(i) {
+  if (i === undefined) return notify('Sản phẩm chưa mở bán.')
   recentProducts(+i)
   const p = shop.products.find((item) => item.id === +i)
   if (!p) return notify('Sản phẩm chưa mở bán.')
+  if (p.gemTiers) return gemPicker(p)
   show(
     escapeText(p.name),
     `<div id="mediaGallery">${cover(p)}</div><p class="short-copy">${escapeText(p.desc)}</p><button id="specJump" type="button" hidden></button><div class="row">Gói ${planTerm.label(p)} ${price(p)}</div>
@@ -300,7 +312,15 @@ function login(next, register = false) {
   )
 }
 function change(i, delta) {
-  const limit = available(shop.products.find((p) => p.id === +i))
+  const product = shop.products.find((p) => p.id === +i)
+  if (product?.gemTiers) {
+    if (delta > 0) return detail(i)
+    delete cart[i]
+    localStorage.cart = JSON.stringify(cart)
+    syncHeader()
+    return basket()
+  }
+  const limit = available(product)
   if (delta > 0 && (cart[i] || 0) >= limit) return notify('Đã đạt số lượng có thể mua.')
   cart[i] = Math.min(limit, (cart[i] || 0) + delta)
   if (cart[i] <= 0) delete cart[i]
@@ -308,19 +328,24 @@ function change(i, delta) {
   syncHeader()
   basket()
 }
-function lines(items, edit) {
+function cartLines(items) {
   return shop.products
     .filter((p) => items[p.id])
+    .map((p) => gemRules.line(p, items[p.id]))
+    .filter(Boolean)
+}
+function lines(items, edit) {
+  return cartLines(items)
     .map(
       (p) => `<div class="row item">
     <div class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</div>
-    <div>${escapeText(p.name)}<small>${planTerm.label(p)} · ${p.old > p.price ? `<del>${money(p.old)}</del> ` : ''}${money(p.price)} ${edit ? '' : '× ' + items[p.id]}</small></div>
-    ${edit ? `<div class="stepper"><button data-do="minus" data-id="${p.id}" aria-label="Giảm">${items[p.id] === 1 ? icon('trash-2') : '−'}</button>${items[p.id]}<button data-do="add" data-id="${p.id}" aria-label="Tăng" ${items[p.id] >= available(p) ? 'disabled' : ''}>+</button></div>` : `<b>${money(p.price * items[p.id])}</b>`}
+    <div>${escapeText(p.name)}<small>${planTerm.label(p)} · ${p.old > p.price ? `<del>${money(p.old)}</del> ` : ''}${money(p.price)} ${edit ? '' : '× ' + p.q}</small></div>
+    ${edit && p.gemOrder ? `<div class="stepper"><button data-do="detail" data-id="${p.id}" aria-label="Sửa số ngọc">${icon('pencil')}</button><button data-do="minus" data-id="${p.id}" aria-label="Xóa gói ngọc">${icon('trash-2')}</button></div>` : edit ? `<div class="stepper"><button data-do="minus" data-id="${p.id}" aria-label="Giảm">${items[p.id] === 1 ? icon('trash-2') : '−'}</button>${items[p.id]}<button data-do="add" data-id="${p.id}" aria-label="Tăng" ${items[p.id] >= available(p) ? 'disabled' : ''}>+</button></div>` : `<b>${money(p.price * p.q)}</b>`}
     </div>`,
     )
     .join('')
 }
-const total = (items) => shop.products.reduce((sum, p) => sum + (items[p.id] || 0) * p.price, 0)
+const total = (items) => cartLines(items).reduce((sum, p) => sum + p.q * p.price, 0)
 function basket() {
   show(
     'Giỏ hàng',
@@ -338,9 +363,11 @@ function checkout(items, cartOrder, resume = false) {
     deliveryEmails = {}
     checkoutVoucher = ''
   }
+  const selected = cartLines(items || {})
   if (
-    !Object.keys(items || {}).length ||
-    Object.entries(items).some(([id, q]) => q > available(shop.products.find((p) => p.id === +id)))
+    !selected.length ||
+    selected.length !== Object.keys(items).length ||
+    selected.some((p) => p.q > available(p))
   ) {
     basket()
     return notify('Tồn kho vừa thay đổi. Hãy kiểm tra lại giỏ hàng.')
@@ -350,7 +377,6 @@ function checkout(items, cartOrder, resume = false) {
   let amount = total(items),
     voucher = ''
   let enough = shop.balance >= amount
-  const selected = shop.products.filter((p) => items[p.id])
   const manual = selected.filter((p) => p.delivery !== 'auto')
   const instant = selected.filter((p) => p.delivery === 'auto')
   const conditionsByProduct = Object.fromEntries(
@@ -369,14 +395,14 @@ function checkout(items, cartOrder, resume = false) {
       ${
         manual.length
           ? `<div class="delivery-note">
-        <b>${icon('mail')} Email cần nâng cấp</b>
-        <small>Cửa hàng sẽ nâng cấp thủ công cho từng email. Không gửi mật khẩu hoặc mã OTP.</small>
+        <b>${icon('mail')} ${manual.length === 1 && manual[0].gemOrder ? 'Email tài khoản Duolingo' : 'Email nhận hàng'}</b>
+        <small>Kiểm tra đúng email của từng dịch vụ. Shop giao thủ công sau thanh toán. Không gửi mật khẩu hoặc mã OTP.</small>
         ${manual
           .map((p) =>
             Array.from(
-              { length: items[p.id] },
-              (_, index) => `<label>${escapeText(p.name)}${items[p.id] > 1 ? ' · Gói ' + (index + 1) : ''}
-          <input type="email" name="email-${p.id}" required maxlength="254" autocomplete="off" value="${escapeText(deliveryEmails[p.id]?.[index] ?? (index ? '' : shop.email))}">
+              { length: p.q },
+              (_, index) => `<label>${escapeText(p.name)}${p.q > 1 ? ' · Gói ' + (index + 1) : ''}
+          <input type="email" name="email-${p.id}" required maxlength="254" autocomplete="off" value="${escapeText(deliveryEmails[p.id]?.[index] ?? (index || p.gemOrder ? '' : shop.email))}">
         </label>`,
             ).join(''),
           )
@@ -523,7 +549,7 @@ async function submitPayment(data, cartOrder, resume = false) {
     sessionStorage.removeItem(storageKey)
     if (cartOrder && ['paid', 'pending'].includes(p.status)) {
       for (const [id, q] of Object.entries(data.cart)) {
-        if (cart[id] === q) delete cart[id]
+        if (cart[id] === q || (q?.gems && cart[id]?.gems === q.gems)) delete cart[id]
       }
       localStorage.cart = JSON.stringify(cart)
     }
@@ -600,7 +626,7 @@ function paymentView(p) {
     ${p.status === 'review' ? '<p>Khoản tiền cần được đối soát. Vui lòng giữ biên lai và không chuyển thêm.</p>' : ''}
     ${['pending', 'review'].includes(p.status) ? '<button class="outline" data-do="check">Kiểm tra thanh toán</button>' : ''}
     ${p.status === 'pending' ? '<button data-do="cancel">Hủy yêu cầu</button>' : ''}
-    ${paid ? `<p class="center">${isOrder ? (p.instant ? 'Gói giao tự động đã sẵn sàng.' : 'Cửa hàng đã nhận yêu cầu nâng cấp theo email.') : 'Số dư mới · ' + money(p.balance)}</p>` : ''}
+    ${paid ? `<p class="center">${isOrder ? (p.instant ? 'Gói giao tự động đã sẵn sàng.' : 'Cửa hàng đã nhận yêu cầu giao theo email.') : 'Số dư mới · ' + money(p.balance)}</p>` : ''}
     ${isOrder && paid ? receiptButton(p.orderId, p.instant) : ''}
     ${resume && paid ? '<button class="primary" data-do="resume">Tiếp tục thanh toán</button>' : ''}
     <button data-do="${isOrder ? 'orders' : 'wallet'}">${isOrder ? 'Xem đơn hàng' : 'Lịch sử ví'}</button>`,
@@ -658,16 +684,16 @@ async function wallet() {
   $('#viewBalance').onclick = () => modal.close()
 }
 function receiptButton(id, instant) {
-  return `<button class="primary receipt-btn" data-do="receive" data-id="${escapeText(id)}">${icon(instant ? 'package-open' : 'mail-check')}${instant ? 'Nhận gói Pro' : 'Xem trạng thái nâng cấp'}</button>`
+  return `<button class="primary receipt-btn" data-do="receive" data-id="${escapeText(id)}">${icon(instant ? 'package-open' : 'mail-check')}${instant ? 'Nhận gói Pro' : 'Xem trạng thái giao hàng'}</button>`
 }
 async function receive(id) {
   const fromPage = !modal.open
-  if (fromPage) show('Gói Pro của bạn', '<small>Đang tải nội dung đơn…</small>')
+  if (fromPage) show('Chi tiết giao hàng', '<small>Đang tải nội dung đơn…</small>')
   try {
     const result = await api('orders/' + encodeURIComponent(id) + '/delivery')
     if (!modal.open) return
     show(
-      'Gói Pro của bạn',
+      result.items.some((p) => p.gemOrder) ? 'Chi tiết giao hàng' : 'Gói Pro của bạn',
       `
     <small>Đơn hàng #${result.code}</small>
     ${result.items
@@ -688,9 +714,9 @@ async function receive(id) {
           )
           .join('')}`
           : `
-        ${p.complete ? badge('paid', 'Đã nâng cấp') : badge('pending', 'Chờ cửa hàng nâng cấp')}
+        ${p.gemOrder ? (p.complete ? badge('paid', 'Đã nạp ngọc') : badge('pending', 'Chờ shop nạp ngọc')) : p.complete ? badge('paid', 'Đã nâng cấp') : badge('pending', 'Chờ cửa hàng nâng cấp')}
         ${p.emails.map((v) => `<span class="break">${escapeText(v)}</span>`).join('')}
-        <small>${p.complete ? 'Đăng nhập dịch vụ bằng email trên để kiểm tra quyền Pro.' : 'Cửa hàng sẽ cập nhật trạng thái tại đây sau khi nâng cấp. Kiểm tra cả hộp thư nếu dịch vụ yêu cầu nhận lời mời.'}</small>`
+        <small>${p.gemOrder ? 'Kiểm tra số ngọc trong tài khoản Duolingo theo email trên.' : p.complete ? 'Đăng nhập dịch vụ bằng email trên để kiểm tra quyền Pro.' : 'Cửa hàng sẽ cập nhật trạng thái tại đây sau khi nâng cấp. Kiểm tra cả hộp thư nếu dịch vụ yêu cầu nhận lời mời.'}</small>`
       }
     </div>`,
       )
@@ -734,7 +760,7 @@ function orderSummary(order) {
         money(p.price * p.q),
       p.old > p.price ? 'Giá tham chiếu ' + money(p.old) : '',
       p.desc,
-      p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email',
+      p.gemOrder ? 'Nạp theo email Duolingo' : p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email',
       deliveryTime(p),
       p.license,
       '',
@@ -791,7 +817,7 @@ function orderCard(o) {
   return `<div class="order">
       <div class="row"><b>#${code}</b>${badge(o.status, o.state)}</div>
       <small>${dateText(o.created)} · ${o.method === 'free' ? 'Miễn phí' : o.method === 'wallet' ? 'Ví ProMart' : o.method === 'payos' ? 'payOS' : 'Đơn thử nghiệm'}</small>
-      ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}</summary><small>${planTerm.label(p)} · ${money(p.price)} mỗi gói · ${p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
+      ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}</summary><small>${planTerm.label(p)} · ${money(p.price)} mỗi gói · ${p.gemOrder ? 'Nạp theo email Duolingo' : p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
       ${o.discount ? `<small>Mã ${escapeText(o.voucher)} · Giảm ${money(o.discount)}</small>` : ''}
       <div class="row"><b>${money(o.total)}</b>
       ${o.code ? `<button class="outline" data-do="payment" data-id="${o.code}">${o.status === 'pending' ? 'Thanh toán' : 'Giao dịch'}</button>` : ''}
@@ -819,7 +845,13 @@ function bindOrders(container, list) {
     const order = list.find((o) => o.id === (thread || download || repeat))
     if (thread) return support(order)
     if (download) return orderSummary(order)
-    checkout(Object.fromEntries(order.items.map((p) => [p.id, p.q])), false)
+    const entries = order.items.map((p) => {
+      if (!p.gemOrder) return [p.id, p.q]
+      const current = shop.products.find((x) => x.id === p.id)
+      const quote = gemRules.quote(current?.gemTiers, p.gemOrder.base)
+      return [p.id, quote && gemRules.selection(quote)]
+    })
+    checkout(Object.fromEntries(entries), false)
   }
 }
 async function orders() {
@@ -982,7 +1014,8 @@ async function start() {
     )
   if (accountPage) return refreshPersonal()
   const productID = new URLSearchParams(location.search).get('product')
-  if (productID !== null && /^\d+$/.test(productID)) detail(+productID)
+  if (productID === 'ngoc-duolingo') detail(shop.products.find((p) => p.gemTiers)?.id)
+  else if (productID !== null && /^\d+$/.test(productID)) detail(+productID)
   const code = new URLSearchParams(location.search).get('payment')
   if (code && /^\d{12}$/.test(code)) {
     history.replaceState(null, '', '/')

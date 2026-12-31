@@ -13,10 +13,21 @@ const planTerm = (() => {
       months + days > 0
     )
   }
-  function label({ months, days = 0 }) {
+  function label({ months, days = 0, gemTiers, gemOrder }) {
+    if (gemOrder)
+      return (
+        gemOrder.base.toLocaleString('vi-VN') +
+        ' ngọc + ' +
+        gemOrder.bonus.toLocaleString('vi-VN') +
+        ' tặng · Tổng ' +
+        gemOrder.total.toLocaleString('vi-VN') +
+        ' ngọc'
+      )
+    if (gemTiers) return 'Nạp một lần'
     return [months && months + ' tháng', days && days + ' ngày'].filter(Boolean).join(' ')
   }
-  function key({ months, days = 0 }) {
+  function key({ months, days = 0, gemTiers }) {
+    if (gemTiers) return 'gems'
     return days ? months + '+' + days : String(months)
   }
   function same(a, b) {

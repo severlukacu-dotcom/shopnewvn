@@ -1072,3 +1072,12 @@ tbody tr:hover {
 .term-editor #termPreview {
   font-variant-numeric: tabular-nums;
 }
+
+.gem-editor {
+  display: grid;
+  gap: 8px;
+}
+.gem-editor > b:not(:first-child) {
+  border-top: 1px solid #7e9bd54a;
+  padding-top: 10px;
+}

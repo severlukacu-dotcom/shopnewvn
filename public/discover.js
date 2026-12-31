@@ -52,7 +52,7 @@ function bindSuggestions() {
       options
         .map(
           ({ p }, i) =>
-            `<button type="button" id="match${i}" role="option" tabindex="-1" aria-selected="false" data-do="detail" data-id="${p.id}"><span class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</span><span>${escapeText(p.name)}<small>${planTerm.label(p)} · ${stockText(p)}</small></span><b>${money(p.price)}</b></button>`,
+            `<button type="button" id="match${i}" role="option" tabindex="-1" aria-selected="false" data-do="detail" data-id="${p.id}"><span class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</span><span>${escapeText(p.name)}<small>${planTerm.label(p)} · ${stockText(p)}</small></span><b>${listedPrice(p)}</b></button>`,
         )
         .join('') || '<small>Chưa tìm thấy gói. Thử từ khóa ngắn hơn.</small>'
     input.setAttribute('aria-expanded', 'true')

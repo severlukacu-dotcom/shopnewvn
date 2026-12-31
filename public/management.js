@@ -8,15 +8,15 @@ const checkField = (label, name, value) =>
 const productExtra = (p) => `
  <div class="field-pair">
  ${adminField('Giá vốn mỗi gói (đ)', 'cost', p?.cost, 'number', 'min="0" max="100000000" placeholder="Chưa nhập"')}
- <label>Thuộc nhóm thời hạn<select name="family"><option value="">Sản phẩm gốc</option>${data.products
-   .filter((x) => x.id !== p?.id && x.family == null)
+ <label ${p?.gemTiers ? 'hidden' : ''}>Thuộc nhóm thời hạn<select name="family"><option value="">Sản phẩm gốc</option>${data.products
+   .filter((x) => !x.gemTiers && x.id !== p?.id && x.family == null)
    .map(
      (x) =>
        `<option value="${x.id}" ${p?.family === x.id ? 'selected' : ''}>${escapeText(x.name)} · ${planTerm.label(x)}</option>`,
    )
    .join('')}</select></label></div>
- <small>Để thêm một thời hạn, tạo sản phẩm mới và chọn sản phẩm gốc. Mỗi thời hạn có giá và kho riêng.</small>
- <details class="admin-fold" ${p?.sale_price ? 'open' : ''}><summary>Flash Sale theo giờ</summary>
+ <small ${p?.gemTiers ? 'hidden' : ''}>Để thêm một thời hạn, tạo sản phẩm mới và chọn sản phẩm gốc. Mỗi thời hạn có giá và kho riêng.</small>
+ <details class="admin-fold" ${p?.gemTiers ? 'hidden' : ''} ${p?.sale_price ? 'open' : ''}><summary>Flash Sale theo giờ</summary>
  ${adminField('Giá ưu đãi (đ)', 'sale_price', p?.sale_price, 'number', 'min="2000"')}
  ${adminField('Bắt đầu', 'sale_start', localTime(p?.sale_start), 'datetime-local')}
  ${adminField('Kết thúc', 'sale_end', localTime(p?.sale_end), 'datetime-local')}

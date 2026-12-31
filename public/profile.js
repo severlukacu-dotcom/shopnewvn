@@ -107,7 +107,7 @@ function orderPanel(list, summary = false) {
       summary
         ? `<div class="row block-title"><h2>Đơn hàng gần đây</h2><a href="#don-hang">Xem tất cả ${icon('arrow-right')}</a></div>`
         : `<div class="order-filter"><label class="search">${icon('search')}<input type="search" id="personalQuery" placeholder="Mã đơn hoặc tên sản phẩm" aria-label="Tìm đơn"></label>
-    <select id="personalStatus" aria-label="Lọc đơn"><option value="">Tất cả trạng thái</option><option value="waiting">Chờ thanh toán</option><option value="processing">Chờ nâng cấp</option><option value="done">Hoàn tất</option><option value="review">Cần đối soát</option><option value="closed">Đã hủy, lỗi hoặc hết hạn</option></select></div>`
+    <select id="personalStatus" aria-label="Lọc đơn"><option value="">Tất cả trạng thái</option><option value="waiting">Chờ thanh toán</option><option value="processing">Chờ giao hàng</option><option value="done">Hoàn tất</option><option value="review">Cần đối soát</option><option value="closed">Đã hủy, lỗi hoặc hết hạn</option></select></div>`
     }
     <div id="purchaseList">${list.length ? list.map(orderCard).join('') : empty}</div></div>`
 }
@@ -122,7 +122,7 @@ function overview({ profile, purchases }) {
       'Theo dõi các gói đã mua và hoạt động tài khoản.',
     ) +
     `<div class="personal-stats">${profileBalance()}
-    <a href="#don-hang" class="stat"><span>${icon('package-check')}Đơn đã thanh toán</span><strong>${paid.length}</strong><small>${open ? open + ' đơn chờ nâng cấp' : purchases.length + ' đơn đã tạo'}</small></a>
+    <a href="#don-hang" class="stat"><span>${icon('package-check')}Đơn đã thanh toán</span><strong>${paid.length}</strong><small>${open ? open + ' đơn chờ giao' : purchases.length + ' đơn đã tạo'}</small></a>
     <a href="#giao-dich" class="stat"><span>${icon('chart-no-axes-combined')}Tổng chi tiêu</span><strong>${money(spending)}</strong><small>Đơn trả bằng ví và payOS</small></a></div>
     ${membershipSummary(spending)}
     ${replies ? `<a class="support-alert" href="#ho-tro">${icon('messages-square')}Cửa hàng đã trả lời trong ${replies} đơn. Xem phản hồi ${icon('chevron-right')}</a>` : ''}
@@ -146,7 +146,7 @@ function favorites() {
   const saved = shop.products.filter((p) => likes.includes(p.id))
   return (
     pageHeading('Sản phẩm yêu thích', 'Danh sách yêu thích lưu trên trình duyệt này.') +
-    `<div class="account-box">${saved.map((p) => `<div class="saved-item"><button data-do="detail" data-id="${p.id}"><span class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</span><span>${escapeText(p.name)}<small>${money(p.price)} · ${stockText(p)}</small></span></button><button class="remove-like" data-do="like" data-id="${p.id}" aria-label="Bỏ yêu thích ${escapeText(p.name)}">${icon('heart')}</button></div>`).join('') || placeholder('heart', 'Chưa lưu sản phẩm nào', 'Nhấn trái tim trên sản phẩm để lưu tại đây.', '<a href="/#catalog" class="primary">Chọn sản phẩm</a>')}</div>`
+    `<div class="account-box">${saved.map((p) => `<div class="saved-item"><button data-do="detail" data-id="${p.id}"><span class="mini" style="background:${palette(p).split(',')[0]}">${productIcon(p)}</span><span>${escapeText(p.name)}<small>${listedPrice(p)} · ${stockText(p)}</small></span></button><button class="remove-like" data-do="like" data-id="${p.id}" aria-label="Bỏ yêu thích ${escapeText(p.name)}">${icon('heart')}</button></div>`).join('') || placeholder('heart', 'Chưa lưu sản phẩm nào', 'Nhấn trái tim trên sản phẩm để lưu tại đây.', '<a href="/#catalog" class="primary">Chọn sản phẩm</a>')}</div>`
   )
 }
 function accountSupport({ purchases }) {

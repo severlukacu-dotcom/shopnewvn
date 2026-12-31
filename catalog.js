@@ -1,9 +1,10 @@
+const gemRules = require('./public/gems')
 const planTerm = require('./public/duration')
 const supply = require('./supply')
 const defaults = require('./products')
 const { ShopError } = require('./database')
 
-const categories = ['AI', 'Giải trí', 'Thiết kế', 'Công việc']
+const categories = ['AI', 'Giải trí', 'Thiết kế', 'Công việc', 'Học tập']
 const logos = {
   package: 'Gói dịch vụ',
   openai: 'ChatGPT',
@@ -27,7 +28,21 @@ const logos = {
   duolingo: 'Duolingo',
 }
 
-function fields(body) {
+function fields(body, tiers = null) {
+  if (tiers !== null) {
+    if (
+      !gemRules.valid(tiers) ||
+      body.delivery !== 'manual' ||
+      body.family != null ||
+      body.sale_price != null
+    )
+      throw new ShopError(
+        400,
+        'Kiểm tra ba mốc giá và thưởng ngọc. Gói nạp theo email không dùng thời hạn hay Flash Sale.',
+      )
+    tiers = tiers.map(({ price, bonus }) => ({ price, bonus }))
+    body = { ...body, price: tiers[0].price, old: tiers[0].price, months: 0, days: 0 }
+  }
   const { logo, price, old, months = 0, days = 0, category, active, delivery = 'manual' } = body
   if (!['manual', 'auto'].includes(delivery)) throw new ShopError(400, 'Cách giao hàng không hợp lệ.')
   const { license = '', lead = '' } = body
@@ -44,7 +59,7 @@ function fields(body) {
     typeof active !== 'boolean'
   )
     throw new ShopError(400, 'Kiểm tra danh mục, biểu tượng và trạng thái sản phẩm.')
-  if (!planTerm.valid({ months, days }))
+  if (!tiers && !planTerm.valid({ months, days }))
     throw new ShopError(
       400,
       'Nhập số tháng (0–120) và số ngày (0–366) bằng số nguyên. Thời hạn tối thiểu là 1 ngày.',
@@ -96,6 +111,7 @@ function fields(body) {
   )
     throw new ShopError(400, 'Giá Flash Sale cần thấp hơn giá bán và có thời gian bắt đầu, kết thúc hợp lệ.')
   return {
+    ...(tiers ? { gem_config: JSON.stringify(tiers) } : {}),
     cost,
     source: source.trim(),
     rights,
@@ -201,20 +217,53 @@ async function saveMedia(tx, id, media) {
 }
 async function catalog(db, fulfillment, initialStock) {
   await db.transaction(async (tx) => {
-    if (await tx.one('products')) return
-    for (const p of defaults)
+    const existing = await tx.rows('products')
+    if (!existing.length)
+      for (const p of defaults)
+        await tx.insert('products', {
+          id: p.id,
+          version: 1,
+          reserved: 0,
+          ...fields({ ...p, active: true, stock: initialStock, locked: false }),
+        })
+    // Existing stores keep their product IDs, edits, visibility and stock across redeploys.
+    if (!existing.some((p) => p.gem_config)) {
+      const id = existing.length ? Math.max(...existing.map((p) => p.id)) + 1 : defaults.length
+      const tiers = [
+        { price: 20000, bonus: 3000 },
+        { price: 30000, bonus: 6500 },
+        { price: 40000, bonus: 6500 },
+      ]
       await tx.insert('products', {
-        id: p.id,
+        id,
         version: 1,
         reserved: 0,
-        ...fields({ ...p, active: true, stock: initialStock, locked: false }),
+        ...fields(
+          {
+            name: 'Ngọc Duolingo',
+            logo: 'duolingo',
+            category: 'Học tập',
+            delivery: 'manual',
+            desc: 'Chọn gói hoặc nhập từ 40.000 đến 100.000 ngọc. Xem số ngọc tặng và tổng nhận trước khi đặt.',
+            lead: 'Shop xác nhận và nạp thủ công theo email Duolingo.',
+            license:
+              'Một lần nạp cho một tài khoản. Kiểm tra đúng email Duolingo trước khi thanh toán. Không cung cấp mật khẩu hay OTP.',
+            active: true,
+            stock: 0,
+            locked: false,
+            rights: 'pending',
+          },
+          tiers,
+        ),
       })
+    }
   })
   async function checkFamily(tx, values, id) {
     if (values.family === null) return
     const root = await tx.one('products', { id: values.family })
     if (
       !root ||
+      root.gem_config ||
       root.family != null ||
       root.id === id ||
       planTerm.same(root, values) ||
@@ -230,6 +279,7 @@ async function catalog(db, fulfillment, initialStock) {
       .map(
         ({
           description,
+          gem_config,
           active,
           locked,
           version,
@@ -248,6 +298,7 @@ async function catalog(db, fulfillment, initialStock) {
           const sale = sale_price && sale_start <= now && now < sale_end
           return {
             ...p,
+            ...(gem_config ? { gemTiers: JSON.parse(gem_config) } : {}),
             days: p.days ?? 0,
             delivery: p.delivery || 'manual',
             license: p.license || '',
@@ -348,13 +399,16 @@ async function catalog(db, fulfillment, initialStock) {
         const current = await tx.one('products', { id, version })
         if (!current) return 0
         const previous = current.delivery || 'manual'
-        const values = fields({
-          ...current,
-          delivery: previous,
-          license: current.license || '',
-          lead: current.lead || '',
-          ...req.body,
-        })
+        const values = fields(
+          {
+            ...current,
+            delivery: previous,
+            license: current.license || '',
+            lead: current.lead || '',
+            ...req.body,
+          },
+          current.gem_config ? (req.body.gemTiers ?? JSON.parse(current.gem_config)) : null,
+        )
         if (
           req.role === 'catalog' &&
           (values.rights !== (current.rights || 'legacy') ||
