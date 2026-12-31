@@ -473,7 +473,7 @@ td button svg {
 }
 .admin-art {
   background:
-    radial-gradient(ellipse at 100% 90%, #57a7ff, transparent 52%),
+    radial-gradient(ellipse at 100% 100%, #4792ee, transparent 43%),
     linear-gradient(130deg, #122dad, #395dfb 80%);
   overflow: hidden;
 }

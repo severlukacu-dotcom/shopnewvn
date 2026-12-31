@@ -37,10 +37,9 @@
   letter-spacing: 0;
   font-weight: 600;
 }
-.product .cover.gem-cover {
-  background: linear-gradient(130deg, #64ce2a, #1baf80);
-  color: #fff;
-  text-shadow: 0 1px 3px #024a4b44;
+.cover.gem-cover {
+  background: linear-gradient(130deg, #60be38, #087553 68%, #006653);
+  color: white;
 }
 .gem-cover img {
   width: 30%;
@@ -65,13 +64,13 @@
   font-size: 16px;
 }
 .gem-options button[aria-pressed='true'] {
-  border-color: #3072f1;
-  box-shadow: 0 0 0 1px #3072f1 inset;
-  background: #3072f110;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+  background: var(--selected, #3072f110);
 }
 .gem-options strong {
-  background: #dcf9e9;
-  color: #046943;
+  background: var(--success-bg, #dcf9e9);
+  color: var(--success, #046943);
   border-radius: 7px;
   font-size: 12px;
   padding: 2px 8px;
@@ -90,7 +89,7 @@
   margin-top: -5px;
 }
 .gem-input:focus-within {
-  outline: 2px solid #3072f1;
+  outline: 2px solid var(--accent);
 }
 .gem-input input {
   flex: 1;
@@ -101,7 +100,7 @@
   outline: none;
 }
 .gem-input:has([aria-invalid='true']) + small {
-  color: #d43d32;
+  color: #bd322b;
   font-weight: 600;
 }
 #gemHelp {
@@ -132,10 +131,22 @@
   font-weight: 800;
 }
 #gemBonus {
-  color: #087456;
+  color: var(--success, #087456);
 }
-[data-theme='dark'] #gemBonus {
-  color: #67ecb7;
+#useBuyerEmail {
+  justify-self: start;
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--link, #2648b6);
+}
+#useBuyerEmail svg {
+  width: 16px;
+  height: 16px;
+}
+#gemDestination {
+  color: var(--link, #29437c);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .gem-buttons {
   display: grid;

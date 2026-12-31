@@ -378,6 +378,7 @@ function checkout(items, cartOrder, resume = false) {
     voucher = ''
   let enough = shop.balance >= amount
   const manual = selected.filter((p) => p.delivery !== 'auto')
+  const gem = manual.find((p) => p.gemOrder)
   const instant = selected.filter((p) => p.delivery === 'auto')
   const conditionsByProduct = Object.fromEntries(
     selected.map(({ id, license, lead, months, days }) => [id, { license, lead, months, days }]),
@@ -402,11 +403,17 @@ function checkout(items, cartOrder, resume = false) {
             Array.from(
               { length: p.q },
               (_, index) => `<label>${escapeText(p.name)}${p.q > 1 ? ' · Gói ' + (index + 1) : ''}
-          <input type="email" name="email-${p.id}" required maxlength="254" autocomplete="off" value="${escapeText(deliveryEmails[p.id]?.[index] ?? (index || p.gemOrder ? '' : shop.email))}">
+          <input type="email" name="email-${p.id}" required maxlength="254" autocapitalize="none" spellcheck="false" autocomplete="off" ${p.gemOrder ? 'placeholder="Email đăng nhập Duolingo" aria-describedby="gemDestination"' : ''} value="${escapeText(deliveryEmails[p.id]?.[index] ?? (index || p.gemOrder ? '' : shop.email))}">
         </label>`,
             ).join(''),
           )
           .join('')}
+        ${
+          gem
+            ? `<button type="button" class="outline" id="useBuyerEmail">${icon('user-round')} Dùng email mua hàng</button>
+        <small role="status" id="gemDestination"></small>`
+            : ''
+        }
       </div>`
           : ''
       }
@@ -424,6 +431,29 @@ function checkout(items, cartOrder, resume = false) {
     ${cartOrder ? '<button data-do="cart">Quay lại giỏ hàng</button>' : ''}`,
   )
   const form = $('#checkout')
+  if (gem) {
+    const field = form.elements['email-' + gem.id]
+    const destination = $('#gemDestination')
+    function previewRecipient() {
+      const email = field.value.trim().toLowerCase()
+      const valid = !field.validity.typeMismatch && /@[^@]+\.[^@]+$/.test(email)
+      destination.textContent = valid
+        ? 'Sẽ nạp ' + gem.gemOrder.total.toLocaleString('vi-VN') + ' ngọc vào ' + email
+        : 'Nhập địa chỉ email của tài khoản Duolingo cần nạp.'
+      field.setCustomValidity(email && !valid ? 'Kiểm tra lại email Duolingo.' : '')
+      $('#useBuyerEmail').hidden = email === shop.email
+    }
+    field.oninput = () => {
+      form.elements.agree.checked = false
+      previewRecipient()
+    }
+    $('#useBuyerEmail').onclick = () => {
+      field.value = shop.email
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      field.focus()
+    }
+    previewRecipient()
+  }
   function update() {
     const button = $('#payButton')
     const free = amount === 0

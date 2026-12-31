@@ -1,20 +1,50 @@
+// Apply the saved palette before the first paint, including on sign-in and policy pages.
 const dark = () => document.documentElement.dataset.theme === 'dark'
-document.documentElement.dataset.theme = localStorage.theme === 'dark' ? 'dark' : 'light'
-const toolbar = document.createElement('div')
-toolbar.className = 'quickbar'
-toolbar.innerHTML = `<div class="wrap"><span id="quickLinks"></span><a href="/tai-khoan#thong-bao">${icon('bell')}Thông báo</a><button id="dark"></button></div>`
-$('header').before(toolbar)
+function restoreMode() {
+  try {
+    document.documentElement.dataset.theme = localStorage.theme === 'dark' ? 'dark' : 'light'
+  } catch {
+    document.documentElement.dataset.theme = 'light'
+  }
+}
+restoreMode()
+
 function paintMode() {
   $('#dark').innerHTML = dark() ? icon('sun') + 'Sáng' : icon('moon') + 'Tối'
   $('#dark').setAttribute('aria-label', dark() ? 'Chế độ sáng' : 'Chế độ tối')
   paint()
 }
-if ($('#admin')) toolbar.querySelector('a').remove()
-$('#dark').onclick = () => {
-  localStorage.theme = document.documentElement.dataset.theme = dark() ? 'light' : 'dark'
+document.addEventListener('DOMContentLoaded', () => {
+  const toolbar = document.createElement('div')
+  toolbar.className = 'quickbar'
+  toolbar.innerHTML = `<div class="wrap"><span id="quickLinks"></span><a href="/tai-khoan#thong-bao">${icon('bell')}Thông báo</a><button id="dark"></button></div>`
+  $('header').before(toolbar)
+  if ($('#admin')) toolbar.querySelector('a').remove()
+  $('#dark').onclick = () => {
+    document.documentElement.dataset.theme = dark() ? 'light' : 'dark'
+    paintMode()
+    try {
+      localStorage.theme = document.documentElement.dataset.theme
+    } catch {
+      // The active tab can still switch themes without persistent storage.
+    }
+  }
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'theme' || e.key === null) {
+      restoreMode()
+      paintMode()
+    }
+  })
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      restoreMode()
+      paintMode()
+    }
+  })
   paintMode()
-}
-paintMode()
+  applyTheme().catch(() => {})
+})
+
 async function applyTheme() {
   const config = await api('design')
   document.documentElement.style.setProperty('--brand', config.color)
@@ -33,7 +63,6 @@ async function applyTheme() {
         : '') || '<a href="/chinh-sach#lien-he">Liên hệ</a>'
   if ($('.hero') && typeof carousel === 'function') carousel(config.banners)
 }
-applyTheme().catch(() => {})
 async function resizeUpload(file, size) {
   if (!file) return ''
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 8000000)

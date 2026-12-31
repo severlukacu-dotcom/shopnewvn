@@ -1,4 +1,9 @@
-function gemPicker(p) {
+// An owner may have reopened sales while this tab was in the background.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) document.querySelector('dialog[open] #refreshGems')?.click()
+})
+
+function gemPicker(p, previousValue) {
   const format = (n) => n.toLocaleString('vi-VN')
   const presets = gemRules.bases
     .map(
@@ -26,10 +31,8 @@ function gemPicker(p) {
       ${
         canBuy
           ? `<div class="gem-buttons"><button id="gemBuy" class="primary">${icon('zap')} Mua ngay</button><button id="gemAdd" class="outline">${icon('shopping-cart')} ${cart[p.id] ? 'Cập nhật giỏ' : 'Thêm vào giỏ'}</button></div>`
-          : '<div class="gem-off">' +
-            icon('clock') +
-            (p.locked ? 'Tạm ngừng nhận đơn' : 'Đã hết lượt nạp') +
-            '</div>'
+          : `<div class="gem-off">${icon('clock')}${p.locked ? 'Tạm ngừng nhận đơn' : 'Đã hết lượt nạp'}</div>
+             <button id="refreshGems" class="outline">${icon('refresh-cw')} Kiểm tra lại tình trạng bán</button>`
       }
       ${!canBuy && !p.locked && shop.connections.mail ? `<button class="outline" data-do="watch" data-id="${p.id}">${icon('bell-plus')}Báo qua email khi có lượt nạp</button>` : ''}
       ${conditions(p)}
@@ -65,7 +68,7 @@ function gemPicker(p) {
     if (quote) input.value = format(quote.base)
   }
   input.onfocus = () => input.select()
-  input.value = format(cart[p.id]?.gems ?? gemRules.bases[0])
+  input.value = previousValue ?? format(cart[p.id]?.gems ?? gemRules.bases[0])
   update()
   if (canBuy) {
     $('#gemBuy').onclick = () => {
@@ -79,6 +82,33 @@ function gemPicker(p) {
       localStorage.cart = JSON.stringify(cart)
       syncHeader()
       basket()
+    }
+  } else {
+    const refresh = $('#refreshGems')
+    refresh.onclick = async (event) => {
+      if (document.hidden || refresh.disabled || !modal.open || !refresh.isConnected) return
+      refresh.disabled = true
+      try {
+        await loadShop()
+        if (!modal.open || !refresh.isConnected) return
+        const latest = shop.products.find((item) => item.id === p.id && item.gemTiers)
+        if (!latest) {
+          modal.close()
+          return notify('Sản phẩm chưa mở bán.')
+        }
+        if (
+          available(latest) ||
+          latest.locked !== p.locked ||
+          JSON.stringify(latest.gemTiers) !== JSON.stringify(p.gemTiers)
+        ) {
+          gemPicker(latest, input.value)
+        } else if (event.isTrusted)
+          notify(latest.locked ? 'Shop vẫn tạm ngừng nhận đơn.' : 'Chưa có lượt nạp mới.')
+      } catch (error) {
+        showError(error)
+      } finally {
+        refresh.disabled = false
+      }
     }
   }
   loadGallery(p).catch(showError)

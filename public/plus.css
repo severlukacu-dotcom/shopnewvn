@@ -500,11 +500,20 @@ summary {
 }
 html[data-theme='dark'] {
   color-scheme: dark;
-  --line: #33435e;
-  --accent: color-mix(in srgb, var(--brand, #3156ed), white 44%);
+  --line: #394b69;
+  --accent: color-mix(in srgb, var(--brand, #3156ed), white 56%);
   --surface: #172237;
   --sub: #21314a;
+  --muted: #bac9e2;
+  --link: #adc7ff;
+  --success: #79e8c3;
+  --danger: #ffaca8;
+  --success-bg: #123d39;
+  --warning-bg: #433320;
+  --warning-text: #ffd18e;
+  --selected: #233e70;
   color: #edf3ff;
+  background-color: #0e1626;
 }
 [data-theme='dark'] body {
   background: #0e1626;
@@ -532,7 +541,6 @@ html[data-theme='dark'] {
     details,
     .shortcuts > *,
     .shortcuts,
-    .recent button,
     #options,
     .order,
     .choice,
@@ -555,6 +563,7 @@ html[data-theme='dark'] {
     .search,
     .hint,
     .delivery-note,
+    .stock-hint,
     .result,
     .balance-line,
     .details,
@@ -568,7 +577,6 @@ html[data-theme='dark'] {
     .expiring,
     .thread div,
     .thread div.mine,
-    .choice:has(input:checked),
     .chapters button:hover,
     .chapters [aria-current],
     .metrics > button:first-child,
@@ -583,6 +591,7 @@ html[data-theme='dark'] {
   :is(
     .brand,
     .product-name,
+    .delivery-note b,
     .personal-heading h1,
     .info .price,
     .price,
@@ -609,25 +618,23 @@ html[data-theme='dark'] {
     .social-proof,
     .deliver-label,
     .product-meta,
+    del,
+    .password button,
     .stat span,
     .metrics span,
     .order-actions button,
-    .my-page .bar .back-store,
     th,
     td,
     .back,
     .credits,
     .license,
     .seller-info,
-    .legal-link,
-    .guide-link,
-    .block-title a,
     .account-sidebar small,
     .tabs,
     .gateway small,
     .safety p
   ) {
-  color: #bac9e2;
+  color: var(--muted);
 }
 [data-theme='dark']
   :is(
@@ -643,7 +650,8 @@ html[data-theme='dark'] {
   background: var(--brand, #3156ed);
   color: white;
 }
-[data-theme='dark'] :is(.hero p, .admin-art p, .admin-art h1, .credit-card span, .hero h1, .hero h1 em) {
+[data-theme='dark']
+  :is(.hero .copy p, .admin-login .admin-art p, .admin-art h1, .credit-card span, .hero h1, .hero h1 em) {
   color: white;
 }
 [data-theme='dark']
@@ -653,7 +661,6 @@ html[data-theme='dark'] {
     .admin-tag,
     .add,
     .reload,
-    .recent,
     .pref,
     .profile-empty,
     .receipt-line,
@@ -692,19 +699,91 @@ html[data-theme='dark'] {
 [data-theme='dark'] :is(.paused, .availability.paused) {
   color: #ffb489;
 }
-[data-theme='dark'] #editor :is(input, textarea, select) {
+[data-theme='dark'] :is(input, textarea)::placeholder {
+  color: #afbed7;
+}
+[data-theme='dark']
+  :is(#editor, #checkout)
+  :is(input:not([type='radio'], [type='checkbox']), textarea, select) {
   color: #edf3ff;
+  background: #111d31;
+  border-color: #506483;
+}
+[data-theme='dark'] .receipt-line code {
+  color: #e4f8ff;
+}
+[data-theme='dark'] :is(.search, .gem-input) {
   background: var(--sub);
-  border-color: var(--line);
+  border-color: #506483;
+}
+[data-theme='dark'] :is(.search, .gem-input):focus-within {
+  border-color: var(--accent);
+}
+[data-theme='dark']
+  :is(
+    .presets .selected,
+    .plans button[aria-pressed='true'],
+    .choice:has(input:checked),
+    #editor .voucher-presets [aria-pressed='true']
+  ) {
+  color: #eef5ff;
+  background: var(--selected);
+  border-color: var(--accent);
+}
+[data-theme='dark']
+  :is(
+    .account-sidebar nav a:not([aria-current]):hover,
+    tbody tr:hover td,
+    .add:hover,
+    #recentItems button:hover
+  ) {
+  background: var(--sub);
+  color: var(--link);
+}
+[data-theme='dark'] :is(.shortcuts svg, .profile-empty > svg, .prod-logo, .gateway > svg, .bar-track) {
+  color: var(--link);
+  background: var(--sub);
+}
+[data-theme='dark'] .my-page .bar .back-store,
+[data-theme='dark'] #found,
+[data-theme='dark'] td::before {
+  color: var(--muted);
+}
+[data-theme='dark'] .status,
+[data-theme='dark'] .buy.more {
+  background: var(--sub);
+  color: #d9e6ff;
+}
+[data-theme='dark'] .status.paid {
+  background: var(--success-bg);
+  color: var(--success);
+}
+[data-theme='dark'] :is(.status.pending, .status.creating, .restock-warning, #incomplete, #demo, .gem-off) {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+}
+[data-theme='dark'] :is(.status.failed, .status.review, .sale) {
+  background: #502539;
+  color: #ffbbca;
+}
+[data-theme='dark']
+  :is(
+    .error,
+    #soldOut,
+    .remove-like,
+    .spec-edit-row > button,
+    .gem-input:has([aria-invalid='true']) + small
+  ) {
+  color: var(--danger);
+}
+[data-theme='dark'] .fulfillment .recipient {
+  color: var(--success);
 }
 [data-theme='dark'] .layout section a,
-[data-theme='dark'] footer .footer-grid :is(a, button, small) {
-  color: #adc7ff;
-}
-[data-theme='dark'] .guide-link,
-[data-theme='dark'] #stepNumber,
-[data-theme='dark'] .legal-link {
-  color: #94b6ff;
+[data-theme='dark'] footer .footer-grid :is(a, button, small),
+[data-theme='dark']
+  :is(.agree a, .legal-link, .guide-link, .block-title a, #stepNumber, .terms-details summary) {
+  color: var(--link);
 }
 [data-theme='dark'] #editor .hint,
 [data-theme='dark'] .management .outline {

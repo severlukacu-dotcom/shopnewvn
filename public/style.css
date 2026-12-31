@@ -168,7 +168,7 @@ nav svg {
 }
 del {
   font-size: 12px;
-  color: #84908e;
+  color: #626e84;
   font-weight: 400;
 }
 dialog {
@@ -221,7 +221,14 @@ button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
+input::placeholder,
+textarea::placeholder {
+  color: #606f86;
+  opacity: 1;
+}
 button:focus-visible,
+summary:focus-visible,
+textarea:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible {
