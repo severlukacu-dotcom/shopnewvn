@@ -299,7 +299,7 @@ function table() {
           r.category,
           r.months != null ? planTerm.label(r) : '',
           r.items?.map((p) => p.name + ' ' + planTerm.label(p)).join(' '),
-          tab === 'support' ? r.messages.map((m) => m.text).join(' ') : '',
+          tab === 'support' ? r.messages.map(messagePreview).join(' ') : '',
           r.items?.flatMap((p) => p.recipients || []).join(' '),
         ].join(' '),
       ).includes(filter),
@@ -370,7 +370,7 @@ function table() {
       const last = r.messages.at(-1)
       return [
         details + `<small>${r.items.map((p) => escapeText(p.name)).join(' · ')}</small>`,
-        `<span class="excerpt">${escapeText(last.text)}</span><small>${dateText(last.created)}</small>`,
+        `<span class="excerpt">${escapeText(messagePreview(last))}</span><small>${dateText(last.created)}</small>`,
         threadBadge(r.messages),
         `<div class="row-actions"><button class="outline" data-reply="${r.id}">${icon('reply')} Trả lời</button>
         <button class="outline" data-open-order="${r.id}">Xem đơn</button></div>`,
@@ -614,11 +614,11 @@ function reply(order) {
     <label class="switch"><input type="checkbox" name="resolve">Đánh dấu đã xử lý sau khi gửi</label>`,
     'Gửi phản hồi',
     async ({ text, resolve }) => {
-      await api('admin/orders/' + order.id + '/support', { text, resolve: resolve === 'on' })
+      await conversation.send(text, resolve === 'on')
       return 'Đã gửi trả lời vào đơn hàng.'
     },
   )
-  bindConversation(order, 'shop')
+  const conversation = bindConversation(order, 'shop')
 }
 function gemFields(p) {
   return `<div class="hint gem-editor">

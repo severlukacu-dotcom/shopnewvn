@@ -24,6 +24,7 @@ const unique = {
   provider_settings: 'id',
   storefront: 'id',
   support_messages: 'id',
+  support_images: 'id',
   users: 'email',
   admins: 'email',
   sessions: 'token',

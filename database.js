@@ -81,6 +81,9 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
       author TEXT NOT NULL, text TEXT NOT NULL, created INTEGER NOT NULL
     ) STRICT;
     CREATE INDEX IF NOT EXISTS support_buyer ON support_messages(email,created);
+    CREATE TABLE IF NOT EXISTS support_images(
+      id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders, data BLOB NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS payos_settings(
       id INTEGER PRIMARY KEY CHECK(id=1), payload BLOB NOT NULL, updated INTEGER NOT NULL
     ) STRICT;
@@ -120,6 +123,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     ['warranties', 'product_name', 'TEXT'],
     ['support_messages', 'ticket', 'TEXT'],
     ['support_messages', 'stage', 'TEXT'],
+    ['support_messages', 'images', 'TEXT'],
     ['products', 'gem_config', 'TEXT'],
     ['products', 'supplier', 'TEXT'],
     ['users', 'gift', 'TEXT'],

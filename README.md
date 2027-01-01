@@ -66,6 +66,10 @@ Trong **Admin → Đơn hàng**, lọc theo **Hôm nay**, **Hôm qua** hoặc m�
 
 ### Hỗ trợ theo đơn
 
+Trong hội thoại, cả người mua và cửa hàng có thể **Chọn ảnh** hoặc **Dán ảnh**. Có thể dùng Ctrl+V, ⌘V hoặc nhấn giữ trong ô nội dung để dán. Mỗi tin nhận tối đa 3 ảnh JPEG, PNG hoặc WebP, tối đa 8 MB mỗi ảnh gốc. Kiểm tra bản xem trước, bỏ ảnh không cần bằng dấu ×, sau đó bấm gửi. Có thể gửi ảnh không kèm chữ. Bấm vào ảnh để xem lớn.
+
+Ảnh được nén và lưu riêng theo đơn. Máy chủ kiểm tra quyền mỗi lần đọc. Chỉ tài khoản mua đơn, chủ shop và nhân viên hỗ trợ được truy cập. Hãy che mật khẩu, mã kích hoạt, OTP và thông tin thanh toán trước khi đính kèm. Ảnh nằm trong bản sao lưu MongoDB cùng tin nhắn và được tính vào dung lượng sao lưu.
+
 Chủ shop và nhân viên hỗ trợ có thể vào **Đơn hàng → Hỗ trợ** hoặc mở **Hỗ trợ** để xem các hội thoại đang chờ trước. Tìm theo mã đơn, email, sản phẩm hoặc nội dung tin nhắn. Chọn mẫu để điền nội dung, chỉnh sửa trước khi gửi và đánh dấu **Đã xử lý** nếu cần. Khi khách nhắn thêm, yêu cầu tự về **Chờ trả lời**. Các trạng thái này độc lập với trạng thái thanh toán, giao hàng và bảo hành.
 
 Khách theo dõi trong **Tài khoản → Hỗ trợ**. Cửa sổ trò chuyện đang mở tự kiểm tra tin mới sau mỗi 15 giây khi tab hiển thị, giữ nguyên tin đang soạn và có nút **Làm mới**. Thông báo đẩy về phản hồi được xếp hàng cho thiết bị đã đăng ký, không chứa nội dung cuộc trò chuyện.

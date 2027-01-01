@@ -20,6 +20,7 @@ const tables = [
   'payos_settings',
   'provider_settings',
   'support_messages',
+  'support_images',
   'campaigns',
   'suppliers',
   'purchases',
@@ -125,6 +126,8 @@ function backup(env) {
         await expand(Buffer.concat([decipher.update(doc.payload), decipher.final()])),
         { promoteBuffers: true },
       )
+      // Snapshots made before image attachments contain messages only.
+      data.support_images ??= []
       for (const table of tables) if (data[table].length) await dest.collection(table).insertMany(data[table])
     })
   }

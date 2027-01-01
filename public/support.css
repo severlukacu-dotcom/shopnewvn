@@ -338,3 +338,128 @@
     margin: 0;
   }
 }
+
+/* Conversation attachments */
+.support-attachments {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.attachment-tools,
+.attachment-preview,
+.thread-images {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.attachment-tools .outline {
+  padding: 9px 12px;
+  min-height: 40px;
+  font-size: 13px;
+}
+.attachment-tools svg {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+}
+.support-attachments small {
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+}
+#imageHint {
+  color: var(--link, #2849aa);
+  overflow-wrap: anywhere;
+}
+.attachment-preview:empty,
+#imageHint:empty {
+  display: none;
+}
+.attachment-preview > span {
+  display: block;
+  position: relative;
+}
+[data-expand-image] {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: zoom-in;
+  background: var(--surface, white);
+  color: inherit;
+}
+[data-expand-image] img {
+  display: block;
+  width: clamp(58px, 17vw, 85px);
+  height: clamp(58px, 17vw, 85px);
+  object-fit: cover;
+}
+[data-remove-image] {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  padding: 0;
+  width: 27px;
+  height: 27px;
+  background: #101d34dc;
+  color: white;
+  border-radius: 50%;
+  border: 1px solid #ffffff99;
+}
+[data-remove-image] svg {
+  width: 16px;
+  height: 16px;
+}
+.thread[role='log'] > div {
+  flex-shrink: 0;
+}
+.thread-images {
+  gap: 4px;
+  white-space: normal;
+}
+.thread-images button:only-child img {
+  width: min(48vw, 206px);
+  height: 145px;
+  object-fit: contain;
+}
+dialog.image-viewer {
+  width: min(96vw, 980px);
+  max-height: 95dvh;
+  padding: 14px;
+  overflow: hidden;
+}
+dialog.image-viewer > .row:first-child {
+  margin-bottom: 12px;
+  justify-content: space-between;
+}
+.image-frame {
+  overflow: auto;
+  max-height: calc(95dvh - 96px);
+  background: var(--sub, #eff3f9);
+  border-radius: 12px;
+}
+.image-frame img {
+  display: block;
+  max-height: calc(95dvh - 96px);
+  max-width: 100%;
+  margin: auto;
+  cursor: zoom-in;
+}
+.zoomed .image-frame img {
+  max-width: none;
+  max-height: none;
+  min-width: 140%;
+  cursor: zoom-out;
+}
+@media (max-width: 380px) {
+  #editor .attachment-tools .outline,
+  .attachment-tools .outline {
+    padding: 9px 8px;
+    font-size: 12px;
+    gap: 5px;
+  }
+}

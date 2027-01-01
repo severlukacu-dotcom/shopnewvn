@@ -822,7 +822,7 @@ function support(order) {
     <button class="primary" type="submit">${icon('send')} Gửi yêu cầu</button>
     </form><button data-do="orders">Trở về đơn hàng</button>`,
   )
-  const sync = bindConversation(order, 'buyer')
+  const conversation = bindConversation(order, 'buyer')
   $('#support').onsubmit = async (event) => {
     event.preventDefault()
     const form = event.target
@@ -831,10 +831,10 @@ function support(order) {
     const text = form.elements.text.value
     send.disabled = true
     try {
-      await api('orders/' + order.id + '/support', { text })
+      await conversation.send(text)
       if (!form.isConnected) return
       if (form.elements.text.value === text) form.elements.text.value = ''
-      await sync()
+      await conversation.sync()
       if (form.isConnected) notify('Đã gửi. Phản hồi của shop sẽ hiện trong cuộc trò chuyện này.')
     } finally {
       send.disabled = false

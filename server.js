@@ -78,6 +78,7 @@ async function createApp(db, gateway, env = process.env) {
   app.use('/api/admin/orders/complete-batch', express.json({ limit: '128kb' }))
   app.use('/api/admin/import', express.json({ limit: '2mb' }))
   app.use('/api/photo', express.json({ limit: '2mb' }))
+  app.post(['/api/orders/:id/support', '/api/admin/orders/:id/support'], express.json({ limit: '5mb' }))
   app.use(['/api/payments'], express.json({ limit: '256kb' }))
   app.use('/api', express.json({ limit: '16kb' }), (req, res, next) => {
     res.set('Cache-Control', 'no-store')
@@ -294,6 +295,8 @@ async function createApp(db, gateway, env = process.env) {
         ? /^\/products(?:\/\d+)?$/.test(req.path)
         : req.role === 'support' &&
           (/^\/orders\/[a-z0-9-]+\/(support|complete)$/.test(req.path) ||
+            (req.method === 'GET' &&
+              /^\/orders\/[a-z0-9-]+\/support\/images\/[a-f0-9-]{36}$/.test(req.path)) ||
             req.path === '/orders/complete-batch' ||
             req.path === '/warranty')
     if (req.role !== 'owner' && !common && !staffOk)

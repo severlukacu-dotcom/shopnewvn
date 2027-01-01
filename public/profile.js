@@ -170,7 +170,7 @@ function accountSupport({ purchases }) {
         .map((o) => {
           const last = o.messages.at(-1)
           return `<button class="support-row" data-thread="${escapeText(o.id)}"><span>Đơn #${escapeText(o.code || o.id.slice(0, 8))} · ${dateText(last.created)}</span>
-      ${threadBadge(o.messages)}<b>${o.items.map((p) => escapeText(p.name)).join(' · ')}</b><small>${escapeText(last.text)}</small></button>`
+      ${threadBadge(o.messages)}<b>${o.items.map((p) => escapeText(p.name)).join(' · ')}</b><small>${escapeText(messagePreview(last))}</small></button>`
         })
         .join('') ||
       placeholder(
@@ -260,7 +260,7 @@ function renderPersonal() {
         row,
         status: last.resolved ? 'resolved' : last.author,
         text: normalizeSearch(
-          [order.code, ...order.items.map((p) => p.name), ...order.messages.map((m) => m.text)].join(' '),
+          [order.code, ...order.items.map((p) => p.name), ...order.messages.map(messagePreview)].join(' '),
         ),
       }
     })

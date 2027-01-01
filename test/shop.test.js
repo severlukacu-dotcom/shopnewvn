@@ -52,7 +52,9 @@ async function shop(t, gateway = bank(), env = {}) {
         headers: { cookie, 'content-type': 'application/json' },
         body: body ? JSON.stringify(body) : undefined,
       })
-      const data = await res.json()
+      const data = res.headers.get('content-type')?.startsWith('image/webp')
+        ? { bytes: Buffer.from(await res.arrayBuffer()), headers: res.headers }
+        : await res.json()
       if (Array.isArray(expected)) assert.ok(expected.includes(res.status))
       else assert.equal(res.status, expected, path + ' ' + JSON.stringify(data).slice(0, 200))
       if (res.headers.has('set-cookie')) cookie = res.headers.get('set-cookie').split(';')[0]
@@ -1167,6 +1169,80 @@ test('customer support conversations are scoped to the owner and staff, with ser
   assert.deepEqual(await other('orders'), [])
   assert.ok(!JSON.stringify(await other('shop')).includes('Checking'))
 })
+test('support images are re-encoded, private to the order and shared with authorized support only', async (t) => {
+  const { user, db, browser } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const { orderId } = await user('payments', order('payos'))
+  const second = await user('payments', order('payos'))
+  const path = 'orders/' + orderId + '/support'
+  const other = browser()
+  await other('auth', { ...customer, email: 'other@example.org', register: true })
+  const staff = browser()
+  const invitee = { email: 'staff@example.org', password: randomUUID() }
+  const config = { ...invitee, current: customer.password, role: 'support' }
+  await admin('admin/staff', config)
+  await staff('admin/auth', invitee)
+  const sharp = require('sharp')
+  const source = await sharp(require('node:crypto').randomBytes(601 * 120 * 3), {
+    raw: { width: 601, height: 120, channels: 3 },
+  })
+    .withMetadata()
+    .png()
+    .toBuffer()
+  const png = 'data:image/png;base64,' + source.toString('base64')
+  assert.ok(png.length > 16384)
+  await other(path, { images: [png] }, 404)
+  for (const images of [
+    null,
+    [null],
+    [''],
+    [png, 'data:image/png;base64,AAAA'],
+    ['data:image/svg+xml;base64,AAAA'],
+    [png, png, png, png],
+    'image',
+    ['data:image/png;base64,' + 'a'.repeat(1500001)],
+  ]) {
+    await user(path, { text: 'invalid', images }, 400)
+  }
+  assert.equal((await db.rows('support_images')).length, 0)
+  assert.equal((await user(path)).length, 0)
+  await user(path, { images: [png, png], author: 'shop', resolve: true }, 201)
+  const [msg] = await staff('admin/' + path)
+  assert.equal(msg.images.length, 2)
+  assert.notEqual(msg.images[0], msg.images[1])
+  assert.equal(msg.text, '')
+  assert.equal(msg.author, 'buyer')
+  assert.equal(msg.resolved, undefined)
+  const url = path + '/images/' + msg.images[0]
+  await other(url, null, 404)
+  await browser()(url, null, 401)
+  await user('admin/' + url, null, 401)
+  await user(url.replace(orderId, second.orderId), null, 404)
+  await admin('admin/' + url.replace(orderId, second.orderId), null, 404)
+  const { bytes, headers } = await user(url)
+  assert.match(headers.get('cache-control'), /no-store/)
+  assert.equal(headers.get('cross-origin-resource-policy'), 'same-origin')
+  const meta = await sharp(bytes).metadata()
+  assert.equal(meta.format, 'webp')
+  assert.equal(meta.exif, undefined)
+  assert.equal(meta.width, 601)
+  assert.deepEqual((await staff('admin/' + url)).bytes, bytes)
+  await staff('admin/' + path, { text: 'Xem ảnh', images: [png], resolve: true }, 201)
+  const reply = (await user(path)).at(-1)
+  assert.equal(reply.resolved, true)
+  assert.equal(reply.author, 'shop')
+  assert.equal(reply.text, 'Xem ảnh')
+  await user(path + '/images/' + reply.images[0])
+  for (const orders of [await user('orders'), (await admin('admin/dashboard')).orders]) {
+    assert.deepEqual(orders.find((o) => o.id === orderId).messages, [msg, reply])
+    assert.ok(JSON.stringify(orders).length < png.length)
+  }
+  await admin('admin/staff', { ...config, role: 'catalog' })
+  await staff('admin/auth', invitee)
+  await staff('admin/' + url, null, 403)
+  assert.ok(!JSON.stringify(await db.rows('audit')).includes('base64'))
+})
+
 test('buyers review license and lead time changes, and completed quotes keep their original terms', async (t) => {
   const { db, user, browser } = await shop(t)
   const { item, save } = await manage(browser, db)
@@ -1527,12 +1603,21 @@ if (process.env.TEST_MONGO_URI)
       BACKUP_KEY: randomUUID(),
     })
     await db.insert('design', { id: 1, banners: '[]', title: 'demo' })
+    await db.insert('support_images', {
+      id: randomUUID(),
+      order_id: randomUUID(),
+      data: Buffer.from('fixture'),
+    })
     await backup.run()
     assert.ok(backup.status().last)
     assert.equal(backup.status().error, false)
     await backup.restore(target)
     assert.equal((await client.db(target).collection('users').findOne()).email, customer.email)
     assert.equal(await client.db(target).collection('sessions').countDocuments(), 0)
+    assert.equal(
+      (await client.db(target).collection('support_images').findOne()).data.value().toString(),
+      'fixture',
+    )
     await assert.rejects(() => backup.restore(target))
   })
 

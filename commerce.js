@@ -78,6 +78,10 @@ async function catalogStats(db, products) {
 }
 async function image(value, width) {
   if (!value) return ''
+  const bytes = await imageBytes(value, width)
+  return 'data:image/webp;base64,' + bytes.toString('base64')
+}
+async function imageBytes(value, width) {
   if (
     typeof value !== 'string' ||
     value.length > 1500000 ||
@@ -87,12 +91,11 @@ async function image(value, width) {
   try {
     const img = sharp(Buffer.from(value.split(',')[1], 'base64'), { limitInputPixels: 16000000 })
     if (!['png', 'jpeg', 'webp'].includes((await img.metadata()).format)) throw Error()
-    const bytes = await img
+    return await img
       .rotate()
       .resize(width, width, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 82 })
       .toBuffer()
-    return 'data:image/webp;base64,' + bytes.toString('base64')
   } catch {
     invalid('Ảnh không hợp lệ hoặc quá lớn.')
   }
@@ -297,4 +300,4 @@ function installAdmin(app, db) {
     res.json({ ok: true })
   })
 }
-module.exports = { installPublic, installAdmin, discount, catalogStats, design, put, image }
+module.exports = { installPublic, installAdmin, discount, catalogStats, design, put, image, imageBytes }

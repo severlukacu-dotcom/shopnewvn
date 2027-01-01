@@ -1,5 +1,6 @@
 const { randomUUID } = require('node:crypto')
 const { ShopError } = require('./database')
+const { imageBytes } = require('./commerce')
 const { customer, limit, validEmail } = require('./auth')
 
 const fields = { name: 160, registration: 140, address: 250, email: 254, phone: 25, hours: 100 }
@@ -31,30 +32,56 @@ async function conversations(db, filter) {
   )
 }
 function history(messages) {
-  return messages.map(({ author, text, created, ticket, stage }) => ({
+  return messages.map(({ author, text, created, ticket, stage, images }) => ({
     author,
     text,
     created,
+    ...(images ? { images: JSON.parse(images) } : {}),
     ...(ticket ? { ticket, stage } : stage === 'resolved' ? { resolved: true } : {}),
   }))
 }
+async function supportOrder(db, req, staff) {
+  const order = await db.one('orders', { id: req.params.id, ...(staff ? {} : { email: req.email }) })
+  if (!order) throw new ShopError(404, 'Không tìm thấy đơn hàng.')
+  return order
+}
 function thread(db, staff) {
   return async (req, res) => {
-    const order = await db.one('orders', { id: req.params.id, ...(staff ? {} : { email: req.email }) })
-    if (!order) throw new ShopError(404, 'Không tìm thấy đơn hàng.')
+    const order = await supportOrder(db, req, staff)
     const messages = (await conversations(db, { order_id: order.id, email: order.email })).get(order.id) || []
     res.json(history(messages))
   }
 }
+function attachment(db, staff) {
+  return async (req, res) => {
+    const order = await supportOrder(db, req, staff)
+    const image = await db.one('support_images', { id: req.params.image, order_id: order.id })
+    if (!image) throw new ShopError(404, 'Không tìm thấy ảnh trong đơn này.')
+    res.set({
+      'Cache-Control': 'private, no-store',
+      'Cross-Origin-Resource-Policy': 'same-origin',
+      'X-Robots-Tag': 'noindex',
+    })
+    res.type('image/webp').send(Buffer.from(image.data))
+  }
+}
 function message(db, staff) {
   return async (req, res) => {
-    const text = req.body.text
-    if (typeof text !== 'string' || !text.trim() || text.length > 1200)
-      throw new ShopError(400, 'Vui lòng nhập nội dung từ 1 đến 1.200 ký tự.')
-    const order = await db.one('orders', { id: req.params.id, ...(staff ? {} : { email: req.email }) })
-    if (!order) throw new ShopError(404, 'Không tìm thấy đơn hàng.')
+    const { text = '', images = [] } = req.body
+    if (!Array.isArray(images) || images.length > 3)
+      throw new ShopError(400, 'Mỗi tin nhắn chỉ được gửi tối đa 3 ảnh.')
+    if (typeof text !== 'string' || (!text.trim() && !images.length) || text.length > 1200)
+      throw new ShopError(400, 'Nhập nội dung tối đa 1.200 ký tự hoặc chọn ảnh.')
+    const order = await supportOrder(db, req, staff)
+    // Re-encode before opening the transaction. Never store original files, names or EXIF.
+    const attachments = []
+    for (const value of images) {
+      attachments.push({ id: randomUUID(), order_id: order.id, data: await imageBytes(value, 1600) })
+    }
     await db.transaction(async (tx) => {
+      for (const image of attachments) await tx.insert('support_images', image)
       await tx.insert('support_messages', {
+        ...(attachments.length ? { images: JSON.stringify(attachments.map((image) => image.id)) } : {}),
         ...(staff && req.body.resolve === true ? { stage: 'resolved' } : {}),
         id: randomUUID(),
         order_id: order.id,
@@ -76,10 +103,12 @@ function message(db, staff) {
 }
 function installPublic(app, db) {
   app.get('/api/storefront', async (_, res) => res.json(await profile(db)))
+  app.get('/api/orders/:id/support/images/:image', customer, attachment(db, false))
   app.get('/api/orders/:id/support', customer, limit(60), thread(db, false))
   app.post('/api/orders/:id/support', customer, limit(10), message(db, false))
 }
 function installAdmin(app, db) {
+  app.get('/api/admin/orders/:id/support/images/:image', attachment(db, true))
   app.get('/api/admin/orders/:id/support', limit(60), thread(db, true))
   app.post('/api/admin/orders/:id/support', limit(30), message(db, true))
   app.post('/api/admin/storefront', async (req, res) => {

@@ -107,7 +107,12 @@ function inboxItems({ purchases, member, purse }) {
         tab: o.items.some((p) => p.gemOrder) ? 'don-hang' : 'goi-pro',
       })
     for (const msg of o.messages.filter((m) => m.author === 'shop'))
-      items.push({ title: 'Phản hồi đơn #' + o.code, body: msg.text, at: msg.created, tab: 'ho-tro' })
+      items.push({
+        title: 'Phản hồi đơn #' + o.code,
+        body: messagePreview(msg),
+        at: msg.created,
+        tab: 'ho-tro',
+      })
   }
   for (const p of purse.history.filter((p) => p.status === 'paid' && !p.orderId))
     items.push({
