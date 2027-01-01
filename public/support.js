@@ -35,8 +35,8 @@ const supportPresets = {
 }
 function chatHistory(order, viewer) {
   return `<div class="order-context">
-    <b>${order.items.map((p) => escapeText(p.name) + ' × ' + p.q).join(' · ')}</b>
-    <small>${money(order.total)} · ${escapeText(order.state)}</small>
+    <b>${order.items.map((p) => escapeText(p.name) + ' × ' + p.q + deliveryProgress(order, p)).join(' · ')}</b>
+    <small>${money(order.total)} · ${escapeText(orderState(order))}</small>
     </div>
     <div class="row conversation-heading"><span id="threadState">${threadBadge(order.messages)}</span>
       <button type="button" id="syncThread">${icon('refresh-cw')} Làm mới</button></div>

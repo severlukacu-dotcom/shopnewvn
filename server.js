@@ -179,12 +179,17 @@ async function createApp(db, gateway, env = process.env) {
     const byOrder = new Map(txs.map((p) => [p.orderId, p]))
     return (await db.rows('orders', filter)).sort(newest).map((o) => {
       const { code, method, status, terms, accepted, paidAt } = byOrder.get(o.id) || {}
+      const items = JSON.parse(o.items)
       return {
         ...o,
+        partial:
+          status === 'paid' &&
+          o.state === 'Đã thanh toán' &&
+          items.some((p) => p.deliveredAt || p.delivery === 'auto'),
         paidAt,
         ...(filter.email ? { cost: undefined } : {}),
         seller: o.seller ? JSON.parse(o.seller) : null,
-        items: JSON.parse(o.items),
+        items,
         code,
         method,
         status,
@@ -296,7 +301,10 @@ async function createApp(db, gateway, env = process.env) {
     if (req.method === 'POST') {
       const label =
         req.path.slice(0, 110) +
-        (typeof req.body?.email === 'string' ? ' · ' + req.body.email.slice(0, 254) : '')
+        (typeof req.body?.email === 'string' ? ' · ' + req.body.email.slice(0, 254) : '') +
+        (req.path.endsWith('/complete') && validProducts(req.body?.products)
+          ? ' · SP ' + req.body.products.join(', ')
+          : '')
       res.once('finish', () => {
         const write = audit(db, req.admin, label + ' · ' + res.statusCode).catch(() =>
           console.warn('Không lưu được nhật ký.'),
@@ -347,6 +355,7 @@ async function createApp(db, gateway, env = process.env) {
     res.json({
       email: req.admin,
       role: req.role,
+      serverTime: Date.now(),
       mfa: req.mfa,
       providers: owner ? access.providers.status() : undefined,
       connections: access.ready,
@@ -377,39 +386,74 @@ async function createApp(db, gateway, env = process.env) {
     })
   })
   // Payment, stock and wallet operations are deliberately outside fulfillment.
-  async function completeOrder(tx, id, emails) {
+  function validProducts(list) {
+    return (
+      Array.isArray(list) &&
+      list.length > 0 &&
+      new Set(list).size === list.length &&
+      list.every((n) => Number.isSafeInteger(n) && n >= 0)
+    )
+  }
+  async function completeOrder(tx, id, emails, productIds) {
     const order = await tx.one('orders', { id, state: 'Đã thanh toán' })
     if (!order || !(await tx.one('payments', { order_id: id, status: 'paid' }))) return false
     const items = JSON.parse(order.items)
-    if (emails && !orderBatch.covered(orderBatch.manual({ ...order, items }), emails)) return false
+    const remaining = orderBatch.manual({ ...order, items })
+    const chosen = productIds ? remaining.filter(({ item }) => productIds.includes(item.id)) : remaining
+    if (
+      !chosen.length ||
+      (productIds && chosen.length !== productIds.length) ||
+      (emails && !orderBatch.covered(chosen, emails))
+    )
+      return false
+    const now = Date.now()
+    for (const { item } of chosen) item.deliveredAt = now
+    const done = chosen.length === remaining.length
     const updated = await tx.update(
       'orders',
-      { id, state: 'Đã thanh toán' },
-      { state: 'Hoàn tất', completed: Date.now() },
+      { id, state: 'Đã thanh toán', items: order.items },
+      { items: JSON.stringify(items), ...(done ? { state: 'Hoàn tất', completed: now } : {}) },
     )
     if (!updated) return false
-    const gems = items.some((p) => p.gemOrder)
+    const gems = chosen.some(({ item }) => item.gemOrder)
     await require('./notifications').queue(
       tx,
       order.email,
-      gems ? 'Đơn nạp ngọc đã hoàn tất' : 'Gói của bạn đã được nâng cấp',
-      gems ? 'don-hang' : 'goi-pro',
+      !done
+        ? 'Một phần đơn hàng đã được giao'
+        : gems
+          ? 'Đơn nạp ngọc đã hoàn tất'
+          : 'Gói của bạn đã được nâng cấp',
+      !done || gems ? 'don-hang' : 'goi-pro',
     )
-    return true
+    return done ? 'completed' : 'partial'
   }
   app.post('/api/admin/orders/:id/complete', async (req, res) => {
-    const ok = await db.transaction((tx) => completeOrder(tx, req.params.id))
-    if (!ok) throw new ShopError(409, 'Chỉ có thể hoàn tất đơn đã thanh toán và chưa giao.')
-    res.json({})
+    const products = req.body?.products
+    if (products !== undefined && !validProducts(products))
+      throw new ShopError(400, 'Kiểm tra sản phẩm đã chọn.')
+    const result = await db.transaction((tx) => completeOrder(tx, req.params.id, null, products))
+    if (!result)
+      throw new ShopError(
+        409,
+        'Chỉ có thể giao sản phẩm đã thanh toán và còn chờ giao. Hãy làm mới danh sách.',
+      )
+    res.json(products ? { partial: result === 'partial' } : {})
   })
   app.post('/api/admin/orders/complete-batch', limit(12), async (req, res) => {
-    const { ids, emails } = req.body
+    const { ids, emails, products } = req.body
     if (
       !Array.isArray(ids) ||
       !ids.length ||
       ids.length > orderBatch.maximum ||
       new Set(ids).size !== ids.length ||
       ids.some((id) => typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) ||
+      (products !== undefined &&
+        (!products ||
+          typeof products !== 'object' ||
+          Array.isArray(products) ||
+          Object.keys(products).length !== ids.length ||
+          ids.some((id) => !validProducts(products[id])))) ||
       !Array.isArray(emails) ||
       !emails.length ||
       emails.length > orderBatch.maximum ||
@@ -423,14 +467,20 @@ async function createApp(db, gateway, env = process.env) {
     // Never expand an email to new orders here. Only the IDs confirmed in the preview may change.
     const result = await db.transaction(async (tx) => {
       const completed = [],
+        partial = [],
         skipped = []
       for (const id of ids) {
-        if (await completeOrder(tx, id, recipients)) {
-          await audit(tx, req.admin, 'Duyệt theo email · /orders/' + id + '/complete')
-          completed.push(id)
+        const status = await completeOrder(tx, id, recipients, products?.[id])
+        if (status) {
+          const detail = products
+            ? ' · SP ' + products[id].join(', ') + (status === 'partial' ? ' · Giao một phần' : ' · Hoàn tất')
+            : ''
+          await audit(tx, req.admin, 'Duyệt theo email · /orders/' + id + '/complete' + detail)
+          if (status === 'partial') partial.push(id)
+          else completed.push(id)
         } else skipped.push(id)
       }
-      return { completed, skipped }
+      return { completed, skipped, ...(products ? { partial } : {}) }
     })
     res.json(result)
   })

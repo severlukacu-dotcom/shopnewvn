@@ -289,7 +289,7 @@ function renderPersonal() {
                   : 'closed'
         return (
           (!status || group === status) &&
-          normalizeSearch([o.code, o.state, ...o.items.map((i) => i.name)].join(' ')).includes(q)
+          normalizeSearch([o.code, orderState(o), ...o.items.map((i) => i.name)].join(' ')).includes(q)
         )
       })
       $('#purchaseList').innerHTML = list.map(orderCard).join('') || '<p>Không có đơn hàng phù hợp.</p>'

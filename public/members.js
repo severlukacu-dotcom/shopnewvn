@@ -4,7 +4,7 @@ function memberships(purchases) {
   for (const o of purchases.filter((o) => o.status === 'paid')) {
     for (const item of o.items) {
       if (item.gemOrder) continue
-      const start = item.delivery === 'auto' ? o.paidAt : o.completed
+      const start = item.delivery === 'auto' ? o.paidAt : item.deliveredAt || o.completed
       const end = start ? planTerm.endAt(start, item) : null
       const days = end ? Math.ceil((end - timetable()) / day) : null
       rows.push({ o, item, start, end, days, soon: end && days > 0 && days <= 3 })
@@ -88,6 +88,13 @@ function inboxItems({ purchases, member, purse }) {
         title: 'Đã thanh toán đơn #' + o.code,
         body: o.items.map((p) => p.name + ' · ' + planTerm.label(p)).join(', ') + ' · ' + money(o.total),
         at: o.paidAt || o.created,
+        tab: 'don-hang',
+      })
+    for (const item of o.items.filter((p) => p.deliveredAt && p.deliveredAt !== o.completed))
+      items.push({
+        title: 'Đã giao ' + item.name + ' · #' + o.code,
+        body: 'Xem chi tiết các sản phẩm trong đơn hàng.',
+        at: item.deliveredAt,
         tab: 'don-hang',
       })
     if (o.completed && o.completed !== o.paidAt)

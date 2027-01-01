@@ -10,6 +10,7 @@ const tabs = {
   support: 'Hỗ trợ',
 }
 function auth() {
+  orderDay = search = selection = ''
   data = null
   $('#logout').hidden = true
   root.innerHTML = `<section class="admin-login">
@@ -35,6 +36,19 @@ function auth() {
 let search = ''
 let selection = ''
 let page = 0
+let orderDay = ''
+let clockOffset = 0
+function selectedDay() {
+  const now = Date.now() + clockOffset
+  if (orderDay === 'today') return orderBatch.dayKey(now)
+  if (orderDay === 'yesterday') return orderBatch.dayKey(now - 86400000)
+  return orderDay
+}
+function setOrderDay(value) {
+  orderDay = value
+  page = 0
+  table()
+}
 const pageSize = 12
 const awaiting = (o) => o.messages.at(-1)?.author === 'buyer'
 const pending = (o) => o.status === 'paid' && o.state === 'Đã thanh toán'
@@ -52,6 +66,7 @@ const groups = {
   },
   orders: {
     'Chờ giao': pending,
+    'Đã giao một phần': (r) => r.partial,
     'Chờ thanh toán': (r) => r.status === 'pending',
     'Hoàn tất': (r) => r.state === 'Hoàn tất',
     'Cần đối soát': (r) => r.status === 'review',
@@ -73,6 +88,7 @@ const groups = {
   },
 }
 function selectTab(name, filter = '') {
+  orderDay = ''
   tab = name
   const activeTab = root.querySelector('[data-tab="' + name + '"]')
   activeTab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -94,10 +110,10 @@ function exportReport(rows) {
       : tab === 'orders'
         ? [
             r.code || r.id,
-            dateText(r.created),
+            orderBatch.dateText(r.created),
             r.items.map((i) => i.name + ' · ' + planTerm.label(i) + ' × ' + i.q).join(', '),
             r.total,
-            r.state,
+            orderState(r),
           ]
         : [
             r.code,
@@ -125,6 +141,7 @@ async function dashboard() {
     if (err.status === 401) return auth()
     throw err
   }
+  clockOffset = data.serverTime - Date.now()
   $('#logout').hidden = false
   data.support = data.orders
     .filter((o) => o.messages.length)
@@ -171,6 +188,14 @@ async function dashboard() {
           `<button data-tab="${key}">${icon(icons[key])}${label}${key === 'support' && waiting ? `<b>${waiting}</b>` : ''}</button>`,
       )
       .join('')}</nav>
+    <div id="orderDates" hidden>
+      <span>Ngày đặt <small>Giờ Việt Nam</small></span>
+      <div class="day-options">
+        <button data-day="">Tất cả</button><button data-day="today">Hôm nay</button><button data-day="yesterday">Hôm qua</button>
+      </div>
+      <input type="date" id="orderDate" aria-label="Chọn ngày đặt hàng">
+      <small id="dayInfo" aria-live="polite"></small>
+    </div>
     <div class="row tools">
     <label class="search">${icon('search')}<input id="find" aria-label="Tìm kiếm" type="search" value="${escapeText(search)}"></label>
     <select id="segment" aria-label="Lọc danh sách"></select>
@@ -184,7 +209,8 @@ async function dashboard() {
   $('#refresh').onclick = dashboard
   $('#profile').onclick = editSeller
   if (incomplete) $('#incomplete').onclick = editSeller
-  $('#approveEmails').onclick = approvalDialog
+  for (const b of root.querySelectorAll('[data-day]')) b.onclick = () => setOrderDay(b.dataset.day)
+  $('#orderDate').onchange = (e) => setOrderDay(e.target.value)
   $('#newProduct').onclick = () => editProduct()
   $('#config').onclick = editGateway
   $('#find').oninput = (e) => {
@@ -232,7 +258,9 @@ function table() {
       ? 'Mã đơn, email, nội dung hỗ trợ'
       : tab === 'products'
         ? 'Tìm tên hoặc danh mục'
-        : 'Tìm theo mã hoặc email'
+        : tab === 'orders'
+          ? 'Mã đơn, người mua, email, sản phẩm'
+          : 'Tìm theo mã hoặc email'
   const filter = normalizeSearch(search)
   const fields = {
     products: ['Sản phẩm', 'Danh mục', 'Giá bán', 'Có sẵn', 'Trạng thái', 'Thao tác'],
@@ -242,23 +270,28 @@ function table() {
     support: ['Đơn hàng', 'Tin nhắn mới nhất', 'Trạng thái', 'Thao tác'],
   }[tab]
   const filters = groups[tab]
+  $('#orderDates').hidden = tab !== 'orders'
+  const day = tab === 'orders' ? selectedDay() : ''
+  const scope = day ? data.orders.filter((r) => orderBatch.dayKey(r.created) === day) : data[tab]
+  const buyers = new Map(tab === 'orders' ? data.customers.map((c) => [c.email, c.name]) : [])
   $('#segment').innerHTML =
     '<option value="">Tất cả (' +
-    data[tab].length +
+    scope.length +
     ')</option>' +
     Object.keys(filters)
-      .map((key) => `<option value="${key}">${key} (${data[tab].filter(filters[key]).length})</option>`)
+      .map((key) => `<option value="${key}">${key} (${scope.filter(filters[key]).length})</option>`)
       .join('')
   $('#segment').value = selection
-  const matching = data[tab].filter(
+  const matching = scope.filter(
     (r) =>
       (!selection || filters[selection](r)) &&
       normalizeSearch(
         [
           r.email,
+          buyers.get(r.email),
           r.code,
           r.id,
-          r.state,
+          orderState(r),
           states[r.status],
           r.name,
           r.category,
@@ -269,6 +302,21 @@ function table() {
         ].join(' '),
       ).includes(filter),
   )
+  if (tab === 'orders') {
+    for (const b of root.querySelectorAll('[data-day]'))
+      b.setAttribute('aria-pressed', String(b.dataset.day === orderDay))
+    $('#orderDate').value = day
+    const waiting = matching.filter(pending)
+    $('#dayInfo').textContent =
+      matching.length +
+      ' đơn · ' +
+      new Set(matching.map((o) => o.email)).size +
+      ' người đặt · ' +
+      waiting.length +
+      ' chờ giao'
+    $('#approveEmails').disabled = !waiting.length
+    $('#approveEmails').onclick = () => approvalDialog(waiting, day)
+  }
   const pages = Math.max(1, Math.ceil(matching.length / pageSize))
   page = Math.max(0, Math.min(page, pages - 1))
   $('#prev').disabled = page === 0
@@ -314,7 +362,8 @@ function table() {
         r.blocked ? badge('failed', 'Đã khóa') : badge('paid', 'Hoạt động'),
         `<button class="outline" data-customer="${email}">Lịch sử & khóa</button>`,
       ]
-    const details = `<b>#${r.code || r.id.slice(0, 8)}</b><small>${email}</small><small>${dateText(r.created)}</small>`
+    const buyer = buyers.get(r.email)
+    const details = `<b>#${r.code || r.id.slice(0, 8)}</b>${buyer ? `<small>${escapeText(buyer)}</small>` : ''}<small>${email}</small><small>${tab === 'orders' ? orderBatch.dateText(r.created) : dateText(r.created)}</small>`
     if (tab === 'support') {
       const last = r.messages.at(-1)
       return [
@@ -345,25 +394,33 @@ function table() {
         badge(r.status),
         check,
       ]
-    const complete = r.status === 'paid' && r.state === 'Đã thanh toán'
+    const waiting = pending(r) ? orderBatch.manual(r) : []
     return [
       details,
       r.items
-        .map(
-          (p) =>
-            `<div class="fulfillment"><b>${escapeText(p.name)} × ${p.q}</b><small>${planTerm.label(p)}</small>${p.delivery === 'auto' ? `<small>${r.status === 'paid' ? 'Đã giao tự động' : 'Giao tự động'}</small>` : r.status === 'paid' ? `<small>${p.gemOrder ? 'Nạp ngọc cho' : 'Nâng cấp cho'}</small>${(p.recipients || [r.email]).map((email) => `<div class="recipient">${escapeText(email)}</div>`).join('')}` : p.gemOrder ? '<small>Nạp ngọc theo email</small>' : '<small>Nâng cấp theo email</small>'}</div>`,
-        )
+        .map((p) => {
+          const delivered = p.deliveredAt || r.state === 'Hoàn tất'
+          const title = `<b>${escapeText(p.name)} × ${p.q}</b><small>${planTerm.label(p)}</small>`
+          let info = ''
+          if (p.delivery === 'auto') info = r.status === 'paid' ? 'Đã giao tự động' : 'Giao tự động'
+          else if (r.status !== 'paid') info = p.gemOrder ? 'Nạp ngọc theo email' : 'Nâng cấp theo email'
+          else
+            info = `${delivered ? 'Đã giao' + (p.deliveredAt ? ' · ' + orderBatch.dateText(p.deliveredAt) : '') : 'Chờ giao'}
+          ${(p.recipients || [r.email]).map((email) => `<div class="recipient">${escapeText(email)}</div>`).join('')}
+          ${!delivered && waiting.length > 1 ? `<button class="outline" data-complete="${r.id}" data-product-id="${p.id}">Duyệt riêng</button>` : ''}`
+          return `<div class="fulfillment">${title}<div class="delivery-info">${info}</div></div>`
+        })
         .join(''),
       money(r.total) +
         '<small>' +
         method +
         '</small>' +
         (r.voucher ? `<small>${escapeText(r.voucher)} · −${money(r.discount)}</small>` : ''),
-      badge(r.status, r.state),
+      badge(r.partial ? 'pending' : r.status, orderState(r)),
       `<div class="row-actions">
       ${
-        complete
-          ? `<button class="primary" data-complete="${r.id}">${r.items.some((p) => p.gemOrder) ? 'Đã giao đủ' : 'Đã nâng cấp'}</button>
+        waiting.length
+          ? `<button class="primary" data-complete="${r.id}">${waiting.length > 1 ? 'Duyệt tất cả' : r.partial ? 'Duyệt gói còn lại' : waiting[0].item.gemOrder ? 'Đã giao đủ' : 'Đã nâng cấp'}</button>
         <button class="outline" data-copy-recipients="${r.id}">${icon('copy')} Sao chép email</button>`
           : check === '—'
             ? ''
@@ -424,12 +481,43 @@ root.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-check],[data-complete]')
   if (!b) return
   const id = b.dataset.complete
-  if (id && !confirm('Bạn đã giao đủ các mục trong đơn cho đúng email, kể cả phần tặng thêm?')) return
+  let body = {}
+  if (id) {
+    const order = data.orders.find((o) => o.id === id)
+    const lines = orderBatch
+      .manual(order)
+      .filter(({ item }) => !b.hasAttribute('data-product-id') || item.id === Number(b.dataset.productId))
+    if (
+      !lines.length ||
+      !confirm(
+        'Xác nhận đã giao đủ các mục sau trong đơn #' +
+          order.code +
+          ' (kể cả phần tặng)?\n' +
+          lines
+            .map(
+              ({ item, recipients }) =>
+                item.name + ' · ' + planTerm.label(item) + ' × ' + item.q + ' · ' + recipients.join(', '),
+            )
+            .join('\n'),
+      )
+    )
+      return
+    body = { products: lines.map(({ item }) => item.id) }
+  }
   b.disabled = true
   try {
-    await api(id ? 'admin/orders/' + id + '/complete' : 'admin/payments/' + b.dataset.check + '/check', {})
+    const result = await api(
+      id ? 'admin/orders/' + id + '/complete' : 'admin/payments/' + b.dataset.check + '/check',
+      body,
+    )
     await dashboard()
-    notify(id ? 'Đã hoàn tất đơn hàng.' : 'Đã kiểm tra với payOS.')
+    notify(
+      !id
+        ? 'Đã kiểm tra với payOS.'
+        : result.partial
+          ? 'Đã duyệt gói đã chọn. Đơn vẫn còn sản phẩm chờ giao.'
+          : 'Đã hoàn tất đơn hàng.',
+    )
   } catch (err) {
     if (err.status === 401) auth()
     showError(err)

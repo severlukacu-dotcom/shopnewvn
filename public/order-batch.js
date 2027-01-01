@@ -17,8 +17,9 @@ const orderBatch = (() => {
     return { emails, invalid, duplicates }
   }
   function manual(order) {
+    if (order.state === 'Hoàn tất') return []
     return order.items
-      .filter((item) => item.delivery !== 'auto')
+      .filter((item) => item.delivery !== 'auto' && !item.deliveredAt)
       .map((item) => ({
         item,
         recipients: (item.recipients ?? Array(item.q).fill(order.email)).map(normalize),
@@ -35,25 +36,39 @@ const orderBatch = (() => {
       )
     )
   }
-  function preview(orders, emails, product = '') {
+  // Null email list means browse pending deliveries without pasting addresses.
+  function preview(orders, emails, products) {
     const counts = new Map()
     const rows = []
     for (const order of orders) {
       if (order.status !== 'paid' || order.state !== 'Đã thanh toán') continue
-      const lines = manual(order)
-      const matches = product ? lines.filter((line) => String(line.item.id) === product) : lines
-      if (!matches.some((line) => line.recipients.some((email) => emails.has(email)))) continue
-      const recipients = lines.flatMap((line) => line.recipients)
-      for (const email of new Set(matches.flatMap((line) => line.recipients)))
-        counts.set(email, (counts.get(email) || 0) + 1)
-      const missing = recipients.filter((email) => !emails.has(email))
-      const outside = matches.length !== lines.length
-      rows.push({ order, lines, recipients, missing, outside, eligible: !outside && covered(lines, emails) })
+      for (const line of manual(order)) {
+        const { item, recipients } = line
+        if (products && !products.has(item.id)) continue
+        if (emails && !recipients.some((email) => emails.has(email))) continue
+        for (const email of new Set(recipients)) counts.set(email, (counts.get(email) || 0) + 1)
+        const missing = emails ? recipients.filter((email) => !emails.has(email)) : []
+        rows.push({
+          order,
+          item,
+          recipients,
+          missing,
+          eligible: covered([line], emails || new Set(recipients)),
+        })
+      }
     }
     for (const row of rows)
       row.review = row.recipients.length > 1 || row.recipients.some((email) => counts.get(email) > 1)
-    return { rows, unmatched: [...emails].filter((email) => !counts.has(email)) }
+    return { rows, unmatched: emails ? [...emails].filter((email) => !counts.has(email)) : [] }
   }
-  return { maximum, parse, manual, covered, preview }
+
+  // Order days in Vietnam (UTC+7), regardless of the administrator's device time zone.
+  const dayKey = (ms) => new Date(ms + 7 * 3600000).toISOString().slice(0, 10)
+  const dateTime = new Intl.DateTimeFormat('vi-VN', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'Asia/Ho_Chi_Minh',
+  })
+  return { maximum, parse, manual, covered, preview, dayKey, dateText: dateTime.format }
 })()
 if (typeof module !== 'undefined') module.exports = orderBatch

@@ -1,116 +1,171 @@
-function approvalDialog() {
-  const waiting = data.orders.filter(pending)
-  const products = new Map(
-    waiting.flatMap((order) => orderBatch.manual(order).map(({ item }) => [item.id, item.name])),
-  )
+function approvalDialog(waiting, day) {
+  const products = new Map()
+  for (const order of waiting) {
+    for (const { item } of orderBatch.manual(order)) {
+      if (!products.has(item.id)) products.set(item.id, { item, term: planTerm.label(item), count: 0 })
+      const group = products.get(item.id)
+      if (group.term !== planTerm.label(item)) group.term = 'Nhiều gói'
+      group.count++
+    }
+  }
   adminModal(
-    'Duyệt đơn theo email',
+    'Duyệt theo email',
     `
     <div class="batch-panel">
-      <div class="approval-intro">${icon('mail-check')}<div><b>${waiting.length} đơn đã thanh toán, chờ giao</b>
-      <small>Chỉ duyệt sau khi đã giao đủ. Thao tác này xác nhận hoàn tất đơn và không thu thêm tiền.</small></div></div>
-      <label>Sản phẩm<select id="batchProduct"><option value="">Tất cả sản phẩm giao theo email</option>
-        ${[...products].map(([id, name]) => `<option value="${id}">${escapeText(name)} · #${id}</option>`).join('')}</select></label>
-      <label>Email nhận hàng<textarea id="batchEmails" spellcheck="false" autocapitalize="none" rows="4" maxlength="26000" placeholder="an@example.com&#10;binh@example.com"></textarea></label>
-      <small>Dán tối đa 100 email từ Excel hoặc văn bản. Tách bằng xuống dòng, dấu phẩy, chấm phẩy hoặc khoảng trắng. Dùng email nhận gói, có thể khác email mua hàng.</small>
-      <div class="row"><button class="outline" id="batchClear">Xóa danh sách</button><button class="primary" id="batchPreview">${icon('list-checks')} Đối chiếu</button></div>
+      <div class="approval-intro">${icon('mail-check')}<div><b>${waiting.length} đơn chờ giao · ${day ? day.split('-').reverse().join('/') : 'Tất cả ngày'}</b>
+      <small>Áp dụng bộ lọc của danh sách đơn. Chỉ duyệt những gói đã giao đúng email.</small></div></div>
+      <div class="row"><b>Chọn sản phẩm</b><button class="outline" id="batchAll"></button></div>
+      <div id="batchProducts">${[...products.values()]
+        .map(
+          ({ item, term, count }) => `
+        <label class="batch-row">
+          <input type="checkbox" value="${item.id}" ${products.size === 1 ? 'checked' : ''}>
+          <span><strong>${escapeText(item.name)}</strong><small>${term} · #${item.id}</small><small>${count} đơn chờ giao</small></span>
+        </label>`,
+        )
+        .join('')}</div>
+      <label>Email nhận hàng (không bắt buộc)<textarea id="batchEmails" spellcheck="false" autocapitalize="none" rows="3" maxlength="26000" placeholder="an@example.com&#10;binh@example.com"></textarea></label>
+      <small>Dán tối đa 100 email từ Excel hoặc văn bản để đối chiếu. Bỏ trống để xem và chọn các gói chờ giao.</small>
+      <div class="row"><button class="outline" id="batchClear">Xóa email</button><button class="primary" id="batchPreview"></button></div>
       <div id="batchResult" aria-live="polite"></div>
       <small class="error" role="alert" id="batchError"></small>
     </div>`,
   )
   const input = $('#batchEmails'),
-    product = $('#batchProduct'),
+    options = [...editor.querySelectorAll('#batchProducts input')],
     result = $('#batchResult'),
     error = $('#batchError')
+  const picked = () => new Set(options.filter((b) => b.checked).map((b) => Number(b.value)))
   const reset = () => {
     result.replaceChildren()
+    result.onchange = null
     error.textContent = ''
+    $('#batchAll').textContent = picked().size === options.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'
+    $('#batchPreview').textContent = input.value.trim() ? 'Đối chiếu' : 'Xem đơn chờ giao'
+    $('#batchPreview').disabled = !picked().size
+    $('#batchClear').disabled = !input.value
   }
-  input.oninput = product.onchange = reset
+  input.oninput = $('#batchProducts').onchange = reset
+  $('#batchAll').onclick = () => {
+    const all = picked().size === options.length
+    for (const b of options) b.checked = !all
+    reset()
+  }
   $('#batchClear').onclick = () => {
     input.value = ''
     reset()
     input.focus()
   }
+  reset()
   $('#batchPreview').onclick = () => {
     reset()
     const { emails, invalid, duplicates } = orderBatch.parse(input.value)
-    if (!emails.size || emails.size > orderBatch.maximum) {
+    const browse = !input.value.trim()
+    if ((!browse && !emails.size) || emails.size > orderBatch.maximum) {
       error.textContent = 'Nhập từ 1 đến 100 địa chỉ email hợp lệ.'
       return
     }
-    const { rows, unmatched } = orderBatch.preview(waiting, emails, product.value)
+    const { rows, unmatched } = orderBatch.preview(waiting, browse ? null : emails, picked())
+    const groups = new Map()
+    rows.forEach((row, index) => {
+      if (!groups.has(row.item.id)) groups.set(row.item.id, [])
+      groups.get(row.item.id).push(index)
+    })
     const eligible = rows.filter((row) => row.eligible)
     result.innerHTML = `
-      <div class="batch-stats">
-        <span><b>${emails.size}</b>Email hợp lệ</span><span><b>${eligible.length}</b>Đơn đủ email</span><span><b>${unmatched.length}</b>Không khớp</span>
-      </div>
+      ${
+        browse
+          ? ''
+          : `<div class="batch-stats">
+        <span><b>${emails.size}</b>Email hợp lệ</span><span><b>${eligible.length}</b>Mục đủ email</span><span><b>${unmatched.length}</b>Không khớp</span>
+      </div>`
+      }
       ${duplicates || invalid ? `<small>Bỏ qua ${duplicates} email trùng và ${invalid} mục sai định dạng.</small>` : ''}
-      ${unmatched.length ? `<details><summary>Không khớp đơn chờ giao (${unmatched.length})</summary><small>${unmatched.map(escapeText).join('<br>')}</small></details>` : ''}
-      ${rows.length ? `<small>Đơn có nhiều lượt giao hoặc trùng email với đơn khác cần được chọn riêng. Kiểm tra sản phẩm, số lượng và từng email trước khi duyệt.</small>` : ''}
-      <div class="batch-list">${rows
+      ${unmatched.length ? `<details><summary>Không khớp sản phẩm đã chọn (${unmatched.length})</summary><small>${unmatched.map(escapeText).join('<br>')}</small></details>` : ''}
+      ${rows.length ? '<small>Kiểm tra sản phẩm, số lượng và từng email. Các mục có nhiều người nhận hoặc trùng email cần được chọn riêng.</small>' : '<small>Không tìm thấy gói phù hợp.</small>'}
+      ${[...groups]
         .map(
-          ({ order, lines, eligible, review, outside, missing }) => `
-        <label class="batch-row">
-          <input type="checkbox" value="${escapeText(order.id)}" ${!eligible ? 'disabled' : review ? '' : 'checked'}>
-          <span><strong>#${order.code} · ${money(order.total)}</strong>
-            <small>${dateText(order.created)}</small>
-            ${lines
-              .map(
-                ({ item, recipients }) => `<b>${escapeText(item.name)} × ${item.q}</b>
-            <small>${planTerm.label(item)}</small>
-            ${recipients.map((email) => `<span class="batch-email">${escapeText(email)}</span>`).join('')}`,
-              )
-              .join('')}
-            ${outside ? badge('failed', 'Có sản phẩm ngoài bộ lọc') : missing.length ? badge('failed', 'Thiếu email nhận hàng') : !eligible ? badge('failed', 'Chưa đủ dữ liệu') : review ? badge('pending', 'Chọn riêng sau khi kiểm tra') : ''}
-          </span>
-        </label>`,
+          ([id, indices]) => `
+        <div class="batch-list">
+          <div class="batch-heading"><strong>${escapeText(products.get(id).item.name)} · ${indices.length} đơn</strong>
+            <button class="outline" data-copy-group="${id}">Sao chép email</button>
+          </div>
+          ${indices.map((index) => approvalRow(rows[index], index, browse)).join('')}
+        </div>`,
         )
-        .join('')}</div>
+        .join('')}
       ${eligible.length ? `<div class="batch-footer"><button id="batchNone" class="outline">Bỏ chọn</button><button id="batchSubmit" class="primary"></button></div>` : ''}`
     result.scrollIntoView({ block: 'start' })
+    for (const button of result.querySelectorAll('[data-copy-group]')) {
+      button.onclick = async () => {
+        const indices = groups.get(Number(button.dataset.copyGroup))
+        const addresses = indices
+          .flatMap((i) => rows[i].recipients)
+          .filter((email) => browse || emails.has(email))
+        try {
+          await navigator.clipboard.writeText(addresses.join('\n'))
+          button.textContent = 'Đã sao chép ' + addresses.length + ' email'
+        } catch {
+          error.textContent = 'Trình duyệt chưa cho phép sao chép. Hãy chọn email trong danh sách.'
+        }
+      }
+    }
     if (!eligible.length) return
     const checkboxes = [...result.querySelectorAll('input:enabled')]
     const submit = $('#batchSubmit')
-    const selected = () => checkboxes.filter((box) => box.checked).map((box) => box.value)
+    const selected = () => checkboxes.filter((box) => box.checked).map((box) => rows[box.value])
     function count() {
-      const n = selected().length
-      $('#batchNone').textContent = n ? 'Bỏ chọn' : 'Chọn đơn khớp'
+      const chosen = selected()
+      const n = chosen.length
+      const orders = new Set(chosen.map((row) => row.order.id)).size
+      const recipients = new Set(chosen.flatMap((row) => row.recipients)).size
+      $('#batchNone').textContent = n ? 'Bỏ chọn' : 'Chọn nhanh'
       $('#batchNone').disabled = !n && !eligible.some((row) => !row.review)
-      submit.textContent = 'Duyệt ' + n + ' đơn'
-      submit.disabled = !n || n > orderBatch.maximum
-      error.textContent = n > orderBatch.maximum ? 'Chọn tối đa 100 đơn mỗi lần.' : ''
+      submit.textContent = 'Duyệt ' + n + ' mục · ' + orders + ' đơn'
+      const tooMany = orders > orderBatch.maximum || recipients > orderBatch.maximum
+      submit.disabled = !n || tooMany
+      error.textContent = tooMany ? 'Chọn tối đa 100 đơn và 100 email mỗi lần.' : ''
     }
     result.onchange = count
     $('#batchNone').onclick = () => {
       const clear = selected().length > 0
-      for (const [index, box] of checkboxes.entries()) box.checked = !clear && !eligible[index].review
+      for (const box of checkboxes) box.checked = !clear && !rows[box.value].review
       count()
     }
     count()
     submit.onclick = async () => {
-      const ids = selected()
+      const chosen = selected()
+      const productsByOrder = {}
+      const summary = new Map()
+      for (const { order, item } of chosen) {
+        productsByOrder[order.id] ??= []
+        productsByOrder[order.id].push(item.id)
+        const name = item.name + ' · ' + planTerm.label(item) + ' · #' + item.id
+        summary.set(name, (summary.get(name) || 0) + item.q)
+      }
+      const ids = Object.keys(productsByOrder)
+      const lines = [...summary].map(([name, q]) => name + ' × ' + q)
       if (
         !ids.length ||
         !confirm(
-          'Đã giao đủ tất cả sản phẩm và phần tặng cho đúng email của ' +
+          'Xác nhận đã giao đủ các sản phẩm được chọn trong ' +
             ids.length +
-            ' đơn đã chọn? Xác nhận sẽ chuyển các đơn này sang Hoàn tất.',
+            ' đơn, kể cả phần tặng?\n' +
+            lines.join('\n') +
+            '\nCác sản phẩm chưa chọn vẫn chờ giao.',
         )
       )
         return
-      const controls = [...editor.querySelectorAll('button, textarea, select, input:enabled')]
+      const controls = [...editor.querySelectorAll(':is(button, textarea, input):enabled')]
       for (const c of controls) c.disabled = true
       editor.oncancel = (e) => e.preventDefault()
       submit.textContent = 'Đang duyệt…'
       let outcome
       try {
-        const confirmed = new Set(
-          eligible.filter((row) => ids.includes(row.order.id)).flatMap((row) => row.recipients),
-        )
         outcome = await api('admin/orders/complete-batch', {
           ids,
-          emails: [...emails].filter((email) => confirmed.has(email)),
+          products: productsByOrder,
+          emails: [...new Set(chosen.flatMap((row) => row.recipients))],
         })
       } catch (err) {
         if (err.status === 401) {
@@ -131,8 +186,8 @@ function approvalDialog() {
       adminModal(
         'Kết quả duyệt đơn',
         `
-      <div class="approval-intro">${icon('circle-check')}<div><b>Đã hoàn tất ${outcome.completed.length} / ${ids.length} đơn</b>
-      <small>${codes.length ? 'Đã bỏ qua các đơn thay đổi trạng thái hoặc không đủ email. Kiểm tra lại ' + codes.join(', ') : 'Tất cả đơn đã chọn đều được cập nhật.'}</small></div></div>
+      <div class="approval-intro">${icon('circle-check')}<div><b>Hoàn tất ${outcome.completed.length} đơn · Giao một phần ${outcome.partial.length} đơn</b>
+      <small>${codes.length ? 'Đã bỏ qua đơn có thay đổi hoặc thiếu email. Kiểm tra lại ' + codes.join(', ') : 'Các sản phẩm đã chọn đều được cập nhật.'}</small></div></div>
       <button class="primary" id="batchDone">Trở về đơn hàng</button>`,
       )
       $('#batchDone').onclick = () => editor.close()
@@ -143,4 +198,17 @@ function approvalDialog() {
       }
     }
   }
+}
+
+function approvalRow({ order, item, recipients, eligible, review, missing }, index, browse) {
+  return `<label class="batch-row">
+    <input type="checkbox" value="${index}" ${!eligible ? 'disabled' : review || browse ? '' : 'checked'}>
+    <span><strong>#${order.code} · ${orderBatch.dateText(order.created)}</strong>
+      <small>Người mua · ${escapeText(order.email)}</small>
+      <b>${escapeText(item.name)} × ${item.q}</b>
+      <small>${planTerm.label(item)} · Email nhận hàng</small>
+      ${recipients.map((email) => `<span class="batch-email">${escapeText(email)}${missing.includes(email) ? ' (thiếu)' : ''}</span>`).join('')}
+      ${missing.length ? badge('failed', 'Thiếu email nhận hàng') : !eligible ? badge('failed', 'Chưa đủ dữ liệu') : review ? badge('pending', 'Chọn riêng sau khi kiểm tra') : ''}
+    </span>
+  </label>`
 }

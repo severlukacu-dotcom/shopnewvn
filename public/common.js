@@ -25,6 +25,11 @@ const states = {
   failed: 'Không thành công',
   review: 'Cần đối soát',
 }
+const orderState = (order) => (order.partial ? 'Đã giao một phần' : order.state)
+function deliveryProgress(order, item) {
+  if (!order.partial) return ''
+  return item.deliveredAt || item.delivery === 'auto' ? ' · Đã giao' : ' · Chờ giao'
+}
 function badge(status, text) {
   return `<span class="status ${status || ''}">${escapeText(text || states[status])}</span>`
 }

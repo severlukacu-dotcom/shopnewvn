@@ -235,7 +235,7 @@ async function delivery(db, secret) {
         delivery: 'manual',
         ...(item.gemOrder ? { gemOrder: item.gemOrder } : {}),
         emails: item.recipients || [order.email],
-        complete: order.state === 'Hoàn tất',
+        complete: !!item.deliveredAt || order.state === 'Hoàn tất',
       }
     })
     res.json({ code: payment.code, items })

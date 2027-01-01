@@ -223,3 +223,118 @@
     font-size: 11px;
   }
 }
+
+#orderDates:not([hidden]),
+.day-options,
+.batch-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+#orderDates:not([hidden]) {
+  padding: 16px 20px 0;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+#orderDates > span small {
+  display: block;
+  font-weight: normal;
+}
+.day-options {
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--sub, #edf2fc);
+  gap: 3px;
+}
+.day-options button {
+  padding: 9px 12px;
+  font-size: 13px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 10px;
+  justify-content: center;
+}
+.day-options [aria-pressed='true'] {
+  background: var(--brand, #3156ed);
+  color: white;
+}
+#orderDate {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface, white);
+  color: inherit;
+  width: auto;
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+#dayInfo {
+  margin-left: auto;
+}
+.delivery-info {
+  font-size: 12px;
+  color: var(--muted, #52617c);
+}
+.delivery-info button {
+  margin-top: 6px;
+}
+.batch-heading {
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.batch-heading button,
+#batchAll {
+  font-size: 12px;
+  padding: 9px 12px;
+}
+#batchProducts {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+#batchProducts label.batch-row {
+  align-items: center;
+  gap: 8px;
+  padding: 11px;
+}
+.batch-heading strong,
+.batch-row > span {
+  overflow-wrap: anywhere;
+}
+#batchProducts small:last-child {
+  color: var(--link, #2147cd);
+  font-weight: 600;
+}
+@media (max-width: 650px) {
+  #orderDates:not([hidden]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 14px 14px 0;
+  }
+  .day-options,
+  #dayInfo {
+    grid-column: 1 / -1;
+  }
+  .day-options {
+    flex-wrap: nowrap;
+  }
+  .day-options button {
+    flex: 1;
+    padding: 10px 2px;
+    white-space: nowrap;
+  }
+  #orderDate {
+    grid-area: 1 / 2;
+    font-size: 16px;
+  }
+  #dayInfo {
+    margin: 0;
+  }
+}

@@ -43,17 +43,18 @@ Vào **Sản phẩm → Sửa → Cách giao gói Pro** để chọn riêng cho 
 
 - **Giao tự động từ kho**. Trong **Nhập thêm vào kho**, dán mỗi dòng một mã kích hoạt, liên kết mời hoặc thông tin tài khoản được phép phân phối. Mỗi lô tối đa 50 dòng, mỗi dòng tối đa 1.500 ký tự. Shop chặn cả lô nếu một dòng lặp trong lô, còn trong kho, đang giữ cho đơn chờ thanh toán hoặc đã giao ở sản phẩm khác. Tồn kho được tính từ các dòng chưa bán và chưa giữ. Khi chuyển sang giao theo email, hàng tự động còn lại được giữ riêng cho tới khi bật lại. Máy chủ mã hóa nội dung trước khi lưu và không hiển thị lại trong trang quản trị. Sao lưu và giữ nguyên `PROMART_CONFIG_KEY` để mở kho và các đơn đã giao.
 - **Nhập lại sau khi mua thử**. Chủ shop mở đúng sản phẩm, dán dòng cũ vào **Nhập thêm vào kho** rồi chọn **Lưu thay đổi**. Khi nhập Excel, điền ID của sản phẩm cũ. Đối chiếu từng dòng với mã đơn đã thanh toán, tích xác nhận và chọn **Nhập lại** trong 5 phút. **Quay lại** giữ nội dung đang nhập và chưa lưu cả lô. Mỗi lần nhập lại được ghi vào nhật ký. **Người mua cũ vẫn xem được nội dung đã giao.** Chỉ dùng cho đơn mua thử của shop hoặc mã được phép cấp nhiều lần. Không dùng lại mã đã kích hoạt hoặc tài khoản riêng của khách.
-- **Nâng cấp thủ công theo email**. Nhập **Số lượng có sẵn** theo số gói bạn có thể cấp. Khách điền một email cho mỗi gói khi thanh toán. Mở **Đơn hàng** trong trang quản trị, kiểm tra đơn đã thanh toán, cấp quyền tại nhà cung cấp cho tất cả email trong đơn rồi bấm **Đã nâng cấp**. Nút này chỉ cập nhật trạng thái. Không yêu cầu khách cung cấp mật khẩu hay OTP.
+- **Nâng cấp thủ công theo email**. Nhập **Số lượng có sẵn** theo số gói bạn có thể cấp. Khách điền một email cho mỗi gói khi thanh toán. Mở **Đơn hàng** trong trang quản trị, kiểm tra đơn đã thanh toán, cấp quyền tại nhà cung cấp rồi duyệt đúng sản phẩm đã giao. Nút này chỉ cập nhật trạng thái. Không yêu cầu khách cung cấp mật khẩu hay OTP.
 
 Sau khi ví đã trừ tiền hoặc máy chủ xác minh thanh toán với payOS, người mua mở **Đơn hàng của tôi** và chọn **Nhận gói Pro** để sao chép nội dung đã cấp từ kho. Với đơn chỉ nâng cấp theo email, chọn **Xem trạng thái nâng cấp**. Đơn có cả hai loại hiển thị phần giao tự động ngay trong lúc chờ nâng cấp. Khách có thể mở lại để xem cùng nội dung. Nạp ví xong vẫn cần xác nhận mua hàng.
 
 ### Duyệt đơn theo email
 
-Trong **Admin → Đơn hàng → Duyệt theo email**, chọn sản phẩm nếu cần. Dán tối đa 100 email nhận hàng, tách bằng xuống dòng, dấu phẩy, chấm phẩy hoặc khoảng trắng. Bấm **Đối chiếu**. Có thể sao chép các địa chỉ nhận ở từng đơn chờ giao bằng nút **Sao chép email**.
+Trong **Admin → Đơn hàng**, lọc theo **Hôm nay**, **Hôm qua** hoặc một ngày cụ thể. Ngày đặt tính theo giờ Việt Nam, kể cả khi quản trị viên ở nước ngoài. Có thể tìm theo tên hoặc email người mua, mã đơn và sản phẩm. Nút **Duyệt theo email** dùng tất cả trang kết quả sau khi lọc.
 
-- Chỉ xét đơn đã thanh toán, đang chờ giao thủ công. Email mua hàng chỉ dùng cho đơn cũ chưa lưu địa chỉ nhận. Dòng giao tự động đã xử lý riêng.
-- Kiểm tra mã đơn, gói, số lượng và từng địa chỉ. Đơn có nhiều lượt giao hoặc email trùng nhiều đơn phải chọn riêng. Thiếu một địa chỉ hoặc có sản phẩm thủ công ngoài bộ lọc thì phải đối chiếu lại.
-- Chỉ bấm **Duyệt** sau khi thực sự giao đủ. Shop kiểm tra lại từng đơn, ghi nhật ký và báo những đơn bị bỏ qua. Thao tác này không chuyển tiền, cộng ví, trừ kho thêm hoặc tự kích hoạt gói tại nhà cung cấp.
+- Chọn một hay nhiều sản phẩm chờ giao, hoặc **Chọn tất cả**. Bỏ trống email và nhấn **Xem đơn chờ giao** để chọn thủ công hoặc sao chép email theo từng nhóm sản phẩm. Muốn đối chiếu tự động, dán tối đa 100 địa chỉ nhận hàng, cách nhau bởi xuống dòng, dấu phẩy, chấm phẩy hoặc khoảng trắng, rồi nhấn **Đối chiếu**.
+- Kiểm tra mã đơn, gói và số lượng trước khi duyệt. Mỗi sản phẩm trong một đơn phải đủ tất cả email nhận. Các mục nhiều người nhận hoặc trùng email phải chọn riêng. Đơn cũ chưa lưu địa chỉ nhận dùng email người mua.
+- Nếu đơn có cả YouTube và Canva, có thể **Duyệt riêng** YouTube ngay trên dòng sản phẩm hoặc duyệt qua danh sách email. Canva vẫn chờ giao. Đơn hiển thị **Đã giao một phần** cho đến khi giao xong sản phẩm cuối. Thời hạn mỗi gói thủ công bắt đầu từ lúc duyệt gói đó.
+- Chỉ duyệt sau khi thực sự giao đủ từng mục. Shop kiểm tra lại trạng thái thanh toán, sản phẩm, ghi nhật ký và báo đơn bị bỏ qua. Thao tác này không chuyển tiền, cộng ví, trừ kho thêm hoặc tự kích hoạt gói tại nhà cung cấp.
 
 ### Hỗ trợ theo đơn
 

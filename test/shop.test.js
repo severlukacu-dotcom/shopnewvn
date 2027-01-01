@@ -897,16 +897,144 @@ test('batch preview normalizes pasted addresses, excludes non-delivery emails an
       [true, false],
       [true, true],
       [true, true],
-      [false, true],
+      [true, true],
     ],
   )
   assert.deepEqual(unmatched, ['other@example.org'])
-  assert.deepEqual(rows.at(-1).missing, ['outside@example.org'])
-  assert.equal(batch.preview(orders, emails, '1').rows.at(-1).outside, true)
-  assert.equal(batch.preview(orders, emails, '2').rows.length, 0)
+  assert.deepEqual(rows.at(-1).missing, [])
+  assert.equal(batch.preview(orders, emails, new Set([1])).rows.at(-1).item.id, 1)
+  assert.equal(batch.preview(orders, emails, new Set([2])).rows.length, 0)
+  assert.equal(batch.preview(orders, null, new Set([2])).rows.length, 1)
+  const mixed = [
+    {
+      ...paid,
+      items: [
+        a,
+        { ...a, id: 2 },
+        { ...a, id: 3, deliveredAt: 100 },
+        { ...b, id: 4, q: 2, recipients: ['binh@example.org', 'absent@example.org'] },
+      ],
+    },
+  ]
+  const preview = batch.preview(mixed, emails, new Set([1, 2, 3, 4]))
+  assert.deepEqual(
+    preview.rows.map((row) => [row.item.id, row.review, row.eligible]),
+    [
+      [1, true, true],
+      [2, true, true],
+      [4, true, false],
+    ],
+  )
+  assert.deepEqual(preview.rows[2].missing, ['absent@example.org'])
+  assert.equal(batch.preview(mixed, emails, new Set([1])).rows[0].review, false)
+  assert.equal(batch.preview(mixed, null, new Set()).rows.length, 0)
   assert.equal(
     batch.covered(batch.manual({ email: customer.email, items: [{ q: 1 }] }), new Set([customer.email])),
     true,
+  )
+})
+
+test('order filters use the Vietnam calendar day across midnight and year boundaries', () => {
+  const { dayKey } = require('../public/order-batch')
+  const midnight = Date.parse('2026-12-31T17:00:00.000Z')
+  assert.equal(dayKey(midnight - 1), '2026-12-31')
+  assert.equal(dayKey(midnight), '2027-01-01')
+  assert.equal(dayKey(midnight - 86400000), '2026-12-31')
+})
+
+test('bulk approvals reject ambiguous or missing product selections', async (t) => {
+  const { db, browser } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const id = randomUUID()
+  const batch = { ids: [id], emails: [customer.email] }
+  const path = 'admin/orders/complete-batch'
+  const single = 'admin/orders/' + id + '/complete'
+  for (const products of [
+    null,
+    [],
+    {},
+    { [id]: [] },
+    { [id]: [1, 1] },
+    { [id]: ['1'] },
+    { [id]: [-1] },
+    { [id]: [1], more: [2] },
+  ]) {
+    await admin(path, { ...batch, products }, 400)
+  }
+  await admin(single, { products: [] }, 400)
+})
+
+test('product-specific approvals keep other paid lines pending and preserve their individual delivery times', async (t) => {
+  const { user, gateway, db, browser } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const a = 'youtube@example.org',
+    b = 'canva@example.org'
+  async function purchase(second) {
+    const sale = await user('payments', {
+      ...order('payos'),
+      cart: { 1: 1, 2: 1 },
+      amount: 138000,
+      recipients: { 1: [a], 2: [second] },
+    })
+    await user('payos/webhook', await gateway.event(sale.code))
+    return sale.orderId
+  }
+  const id = await purchase(b)
+  const path = 'admin/orders/complete-batch'
+  const batch = { ids: [id], emails: [a], products: { [id]: [1] } }
+  const single = 'admin/orders/' + id + '/complete'
+  await admin(single, { products: [3] }, 409)
+  for (const products of [[2], [1, 2], [1, 3]]) {
+    assert.deepEqual((await admin(path, { ...batch, products: { [id]: products } })).skipped, [id])
+  }
+  assert.deepEqual((await admin(path, { ids: [id], emails: [a] })).skipped, [id])
+  const result = await Promise.all([admin(path, batch), admin(path, batch)])
+  assert.deepEqual(
+    result.flatMap((r) => r.partial),
+    [id],
+  )
+  assert.deepEqual(
+    result.flatMap((r) => r.skipped),
+    [id],
+  )
+  const get = async () => (await user('orders')).find((o) => o.id === id)
+  const receipt = async () => (await user('orders/' + id + '/delivery')).items.map((item) => item.complete)
+  const pending = await get()
+  assert.equal(pending.partial, true)
+  assert.equal(pending.state, 'Đã thanh toán')
+  assert.ok(!pending.completed)
+  assert.ok(pending.items[0].deliveredAt)
+  assert.ok(!pending.items[1].deliveredAt)
+  assert.deepEqual(await receipt(), [true, false])
+  assert.deepEqual(
+    require('../public/order-batch')
+      .manual(pending)
+      .map(({ item }) => item.id),
+    [2],
+  )
+  await admin(single, { products: [1, 2] }, 409)
+  assert.deepEqual(await admin(single, { products: [2] }), { partial: false })
+  const done = await get()
+  assert.equal(done.state, 'Hoàn tất')
+  assert.equal(done.partial, false)
+  assert.equal(done.items[0].deliveredAt, pending.items[0].deliveredAt)
+  assert.equal(done.items[1].deliveredAt, done.completed)
+  assert.deepEqual(await receipt(), [true, true])
+  const shared = await purchase(a)
+  const both = await purchase(b)
+  const together = await admin(path, {
+    ids: [shared, both],
+    emails: [a, b],
+    products: { [shared]: [2], [both]: [1, 2] },
+  })
+  assert.deepEqual(together, { partial: [shared], completed: [both], skipped: [] })
+  assert.deepEqual(
+    (await user('orders/' + shared + '/delivery')).items.map((item) => item.complete),
+    [false, true],
+  )
+  assert.deepEqual(
+    (await admin(path, { ids: [shared], emails: [a], products: { [shared]: [1] } })).completed,
+    [shared],
   )
 })
 

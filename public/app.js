@@ -772,7 +772,7 @@ function orderSummary(order) {
     'ProMart · Chi tiết đơn #' + (order.code || order.id),
     dateText(order.created),
     order.email,
-    order.state,
+    orderState(order),
     '',
   ]
   const seller = Object.values(order.seller || {}).filter(Boolean)
@@ -780,6 +780,7 @@ function orderSummary(order) {
   for (const p of order.items)
     summary.push(
       p.name +
+        deliveryProgress(order, p) +
         ' · ' +
         planTerm.label(p) +
         ' · ' +
@@ -848,9 +849,9 @@ function orderCard(o) {
     o.status === 'paid' &&
     o.items.every((item) => available(shop.products.find((p) => p.id === item.id)) >= item.q)
   return `<div class="order">
-      <div class="row"><b>#${code}</b>${badge(o.status, o.state)}</div>
+      <div class="row"><b>#${code}</b>${badge(o.partial ? 'pending' : o.status, orderState(o))}</div>
       <small>${dateText(o.created)} · ${o.method === 'free' ? 'Miễn phí' : o.method === 'wallet' ? 'Ví ProMart' : o.method === 'payos' ? 'payOS' : 'Đơn thử nghiệm'}</small>
-      ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}</summary><small>${planTerm.label(p)} · ${money(p.price)} mỗi gói · ${p.gemOrder ? 'Nạp theo email Duolingo' : p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
+      ${o.items.map((p) => `<details><summary>${escapeText(p.name)} × ${p.q}${deliveryProgress(o, p)}</summary><small>${planTerm.label(p)} · ${money(p.price)} mỗi gói · ${p.gemOrder ? 'Nạp theo email Duolingo' : p.delivery === 'auto' ? 'Giao tự động' : 'Nâng cấp theo email'}</small>${conditions(p)}</details>`).join('')}
       ${o.discount ? `<small>Mã ${escapeText(o.voucher)} · Giảm ${money(o.discount)}</small>` : ''}
       <div class="row"><b>${money(o.total)}</b>
       ${o.code ? `<button class="outline" data-do="payment" data-id="${o.code}">${o.status === 'pending' ? 'Thanh toán' : 'Giao dịch'}</button>` : ''}
@@ -903,7 +904,7 @@ async function orders() {
     container.innerHTML =
       list
         .filter((o) =>
-          normalizeSearch([o.code, o.state, ...o.items.map((p) => p.name)].join(' ')).includes(query),
+          normalizeSearch([o.code, orderState(o), ...o.items.map((p) => p.name)].join(' ')).includes(query),
         )
         .map(orderCard)
         .join('') || '<p>Không tìm thấy đơn hàng.</p>'
