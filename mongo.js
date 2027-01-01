@@ -142,6 +142,35 @@ async function mongo(uri, name) {
           .find({}, { session, projection: { _id: 0, id: 1, video: 1, count: 1, spec_kind: 1 } })
           .toArray()
       },
+      async daySales(from, until) {
+        return db
+          .collection('payments')
+          .aggregate(
+            [
+              {
+                $match: {
+                  status: 'paid',
+                  paid_at: { $gte: from, $lt: until },
+                  order_id: { $type: 'string' },
+                },
+              },
+              { $sort: { paid_at: -1 } },
+              { $lookup: { from: 'orders', localField: 'order_id', foreignField: 'id', as: 'order' } },
+              { $unwind: '$order' },
+              {
+                $project: {
+                  _id: 0,
+                  items: '$order.items',
+                  item_costs: '$order.item_costs',
+                  cost: '$order.cost',
+                  amount: 1,
+                },
+              },
+            ],
+            { session },
+          )
+          .toArray()
+      },
       async soldItems(email) {
         return db
           .collection('payments')

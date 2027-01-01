@@ -153,6 +153,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
     ['products', 'sale_end', 'INTEGER'],
     ['products', 'family', 'INTEGER'],
     ['orders', 'cost', 'INTEGER'],
+    ['orders', 'item_costs', 'TEXT'],
     ['orders', 'discount', 'INTEGER'],
     ['orders', 'voucher', 'TEXT'],
     ['orders', 'completed', 'INTEGER'],
@@ -199,6 +200,7 @@ function openDatabase(path = process.env.DB || 'shop.sqlite') {
       db.exec('PRAGMA foreign_keys=ON')
     }
   }
+  db.exec('CREATE INDEX IF NOT EXISTS settled_payments ON payments(status,paid_at)')
   return db
 }
 
@@ -306,6 +308,14 @@ function sqliteStore(db) {
           "SELECT code,link_id,amount FROM payments WHERE method='payos' AND link_id IS NOT NULL ORDER BY created DESC LIMIT 1",
         )
         .get()
+    },
+    daySales(from, until) {
+      return db
+        .prepare(
+          `SELECT o.items,o.item_costs,o.cost,p.amount FROM payments p JOIN orders o ON p.order_id=o.id
+        WHERE p.status='paid' AND p.paid_at>=? AND p.paid_at<? ORDER BY p.paid_at DESC`,
+        )
+        .all(from, until)
     },
     stats(since) {
       return [

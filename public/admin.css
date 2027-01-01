@@ -1081,3 +1081,196 @@ tbody tr:hover {
   border-top: 1px solid #7e9bd54a;
   padding-top: 10px;
 }
+
+/* Revenue by payment date and product */
+.insights #showSales {
+  background: #eef4ff;
+  color: #193f9b;
+  font-size: 13px;
+  padding: 10px 13px;
+  border-radius: 10px;
+}
+#salesByDate {
+  grid-column: 1 / -1;
+  padding: 10px 12px;
+  font-size: 13px;
+}
+#editor:has(#salesPanel) {
+  width: min(900px, 94%);
+}
+#salesPanel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.sales-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  justify-content: space-between;
+}
+#editor #salesDate,
+#editor #salesSort {
+  width: auto;
+  max-width: 100%;
+  padding: 10px;
+}
+#editor #salesExport {
+  margin-left: auto;
+}
+#editor #salesPanel .outline {
+  padding: 11px;
+}
+.sales-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  margin: 2px 0 20px;
+}
+.sales-metrics > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+}
+.sales-metrics > div:nth-child(3) {
+  border-color: transparent;
+  background: var(--selected, #eef3ff);
+  color: var(--link, #2248be);
+}
+.sales-metrics strong {
+  font-size: clamp(15px, 2vw, 21px);
+  letter-spacing: -0.4px;
+}
+#salesPanel .gain {
+  color: var(--success, #007758);
+}
+#salesPanel .loss {
+  color: var(--danger, #bc3333);
+}
+#salesPanel small {
+  display: block;
+}
+#salesPanel .sales-note {
+  background: var(--warning-bg, #fff2d6);
+  color: var(--warning-text, #784610);
+  padding: 10px 12px;
+  margin: 10px 0;
+  border-radius: 10px;
+}
+.sales-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 0.63fr) repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  text-align: right;
+  padding: 15px 12px;
+}
+.sales-grid > :first-child {
+  text-align: left;
+}
+.sales-head {
+  background: var(--sub, #f3f6fb);
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted, #505d7a);
+  padding-block: 11px;
+  margin-top: 12px;
+}
+.sales-product + .sales-product {
+  border-top: 1px solid var(--line);
+}
+.sales-product .bar-track {
+  height: 5px;
+  margin: 6px 0 0;
+  background: var(--line);
+}
+.sales-product details {
+  margin: -5px 0 12px;
+}
+.sales-product summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--link, #284ccc);
+  font-weight: 600;
+  padding: 4px 12px;
+}
+.sales-product details .sales-grid {
+  background: var(--sub, #f5f8fd);
+  margin-top: 5px;
+  border-radius: 10px;
+}
+.sales-empty {
+  text-align: center;
+  padding: 24px 0;
+  color: var(--muted, #52617c);
+}
+@media (max-width: 760px) {
+  .sales-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .sales-metrics > div {
+    padding: 10px;
+  }
+  #salesPanel .day-options,
+  #editor #salesSort {
+    width: 100%;
+  }
+  #salesPanel .day-options button {
+    flex: 1;
+  }
+  #editor #salesDate {
+    flex: 1;
+    font-size: 16px;
+    max-width: 100%;
+  }
+  #editor #salesPanel .outline {
+    padding: 10px 8px;
+  }
+  #salesPanel .sales-controls {
+    gap: 7px;
+  }
+  .sales-head {
+    display: none;
+  }
+  .sales-product {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    margin-top: 10px;
+  }
+  .sales-product .sales-grid {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 14px;
+  }
+  .sales-grid [data-field]::before {
+    content: attr(data-field);
+    color: var(--muted, #52617c);
+    font-weight: 400;
+    font-size: 12px;
+  }
+  .sales-grid [data-field='Gói bán'] {
+    display: grid;
+    gap: 4px;
+    font-size: 18px;
+  }
+  .sales-grid [data-field]:not([data-field='Gói bán']) {
+    grid-column: 1/-1;
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+  }
+}
+@media (max-width: 390px) {
+  #editor #salesExport {
+    width: 100%;
+    justify-content: center;
+  }
+}

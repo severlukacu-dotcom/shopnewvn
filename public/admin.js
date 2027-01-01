@@ -38,11 +38,11 @@ let selection = ''
 let page = 0
 let orderDay = ''
 let clockOffset = 0
-function selectedDay() {
+function selectedDay(value = orderDay) {
   const now = Date.now() + clockOffset
-  if (orderDay === 'today') return orderBatch.dayKey(now)
-  if (orderDay === 'yesterday') return orderBatch.dayKey(now - 86400000)
-  return orderDay
+  if (value === 'today') return orderBatch.dayKey(now)
+  if (value === 'yesterday') return orderBatch.dayKey(now - 86400000)
+  return value
 }
 function setOrderDay(value) {
   orderDay = value
@@ -124,15 +124,15 @@ function exportReport(rows) {
             states[r.status],
           ],
   )
+  exportCsv('ProMart-' + tab + '.csv', [summaries[tab], ...values])
+}
+function exportCsv(filename, lines) {
   function cell(value) {
+    if (typeof value === 'number') return String(value)
     const s = String(value).replace(/[\r\n\t]+/g, ' ')
     return '"' + (/^\s*[=+@-]/.test(s) ? "'" : '') + s.replaceAll('"', '""') + '"'
   }
-  downloadFile(
-    'ProMart-' + tab + '.csv',
-    [summaries[tab], ...values].map((line) => line.map(cell).join(',')).join('\r\n'),
-    'text/csv',
-  )
+  downloadFile(filename, lines.map((line) => line.map(cell).join(',')).join('\r\n'), 'text/csv')
 }
 async function dashboard() {
   try {
@@ -194,6 +194,7 @@ async function dashboard() {
         <button data-day="">Tất cả</button><button data-day="today">Hôm nay</button><button data-day="yesterday">Hôm qua</button>
       </div>
       <input type="date" id="orderDate" aria-label="Chọn ngày đặt hàng">
+      ${data.role === 'owner' ? '<button class="outline" id="salesByDate">Thống kê sản phẩm</button>' : ''}
       <small id="dayInfo" aria-live="polite"></small>
     </div>
     <div class="row tools">
@@ -211,6 +212,7 @@ async function dashboard() {
   if (incomplete) $('#incomplete').onclick = editSeller
   for (const b of root.querySelectorAll('[data-day]')) b.onclick = () => setOrderDay(b.dataset.day)
   $('#orderDate').onchange = (e) => setOrderDay(e.target.value)
+  if ($('#salesByDate')) $('#salesByDate').onclick = () => productReport(orderDay || 'today')
   $('#newProduct').onclick = () => editProduct()
   $('#config').onclick = editGateway
   $('#find').oninput = (e) => {

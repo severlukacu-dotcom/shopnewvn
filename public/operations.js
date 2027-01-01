@@ -6,12 +6,14 @@ function livePanel() {
     `
  <section class="insights" aria-label="Số liệu trực tiếp">
  <div class="insights-head"><h3><span class="live-dot"></span>Hiệu quả bán hàng</h3><small id="syncNote">Đang cập nhật…</small>
+ <button id="showSales">${icon('chart-no-axes-combined')}Thống kê sản phẩm</button>
  <select id="livePeriod" aria-label="Khoảng thời gian báo cáo"><option value="1">Hôm nay</option><option value="7">7 ngày qua</option><option value="30">30 ngày qua</option></select></div>
  <div id="liveContent"></div>
  <details><summary>Cách tính số liệu</summary><small>Giờ Việt Nam. Đang xem là số trình duyệt có trang hiển thị trong 60 giây gần đây. Lượt truy cập tính một lần mỗi trình duyệt mỗi ngày, từ khi bật thống kê. Tỷ lệ chuyển đổi là số lượt có đơn đã trả tiền chia số lượt truy cập. Không tính người tắt theo dõi. Doanh thu theo ngày thanh toán, không gồm nạp ví. Lãi gộp chỉ tính đơn đủ giá vốn, chưa trừ thưởng nạp, thuế và phí.</small></details>
  </section>
  ${data.site.maintenance ? '<button id="reopen" class="warning">Đang bảo trì · Mở lại cửa hàng</button>' : ''}`,
   )
+  $('#showSales').onclick = () => productReport()
   if ($('#reopen')) $('#reopen').onclick = siteEditor
   $('#livePeriod').value = livePeriod
   $('#livePeriod').onchange = (e) => {

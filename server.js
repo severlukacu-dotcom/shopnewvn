@@ -177,7 +177,7 @@ async function createApp(db, gateway, env = process.env) {
   async function orders(filter, txs) {
     const chats = await storefront.conversations(db, filter)
     const byOrder = new Map(txs.map((p) => [p.orderId, p]))
-    return (await db.rows('orders', filter)).sort(newest).map((o) => {
+    return (await db.rows('orders', filter)).sort(newest).map(({ item_costs, ...o }) => {
       const { code, method, status, terms, accepted, paidAt } = byOrder.get(o.id) || {}
       const items = JSON.parse(o.items)
       return {

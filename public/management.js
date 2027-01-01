@@ -56,7 +56,7 @@ function adminModal(title, html) {
 function reports() {
   adminModal(
     'Doanh thu & lợi nhuận',
-    `<label>Nhóm theo <select id="period"><option value="10">Ngày</option><option value="7">Tháng</option><option value="4">Năm</option></select></label><div id="graph"></div>
+    `<button class="outline" id="reportProducts">${icon('chart-no-axes-combined')} Thống kê sản phẩm theo ngày</button><label>Nhóm theo <select id="period"><option value="10">Ngày</option><option value="7">Tháng</option><option value="4">Năm</option></select></label><div id="graph"></div>
  <small>Chỉ tính đơn đã thanh toán theo giờ Việt Nam. Lãi gộp là tiền thu sau giảm giá trừ giá vốn lúc đặt. Đơn thiếu giá vốn nằm ngoài phần tính lãi. Chưa trừ thuế, phí và chi phí vận hành.</small>`,
   )
   function draw() {
@@ -81,6 +81,7 @@ function reports() {
         )
         .join('') || '<p>Chưa có đơn đã thanh toán.</p>'
   }
+  $('#reportProducts').onclick = () => productReport()
   $('#period').onchange = draw
   draw()
 }

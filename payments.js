@@ -207,11 +207,14 @@ function payments(db, settings, catalog) {
       if (items) await traffic.link(tx, code, data.visit, now)
       const orderId = items ? randomUUID() : null
       if (items) {
+        // Snapshot line totals separately from the buyer-visible item descriptions.
+        const itemCosts = {}
         let cost = 0
         for (const p of items) {
           const current = await tx.one('products', { id: p.id })
-          if (current.cost == null) cost = null
-          else if (cost != null) cost += current.cost * p.q
+          const line = current.cost == null ? null : current.cost * p.q
+          itemCosts[p.id] = line
+          cost = cost == null || line == null ? null : cost + line
         }
         await catalog.adjust(tx, items, 'hold', orderId)
         await tx.insert('orders', {
@@ -221,6 +224,7 @@ function payments(db, settings, catalog) {
           seller: JSON.stringify(await profile(tx)),
           total: amount,
           cost,
+          item_costs: JSON.stringify(itemCosts),
           voucher: price.voucher,
           discount: price.discount,
           state: 'Chờ thanh toán',

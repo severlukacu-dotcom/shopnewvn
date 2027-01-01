@@ -47,6 +47,14 @@ Vào **Sản phẩm → Sửa → Cách giao gói Pro** để chọn riêng cho 
 
 Sau khi ví đã trừ tiền hoặc máy chủ xác minh thanh toán với payOS, người mua mở **Đơn hàng của tôi** và chọn **Nhận gói Pro** để sao chép nội dung đã cấp từ kho. Với đơn chỉ nâng cấp theo email, chọn **Xem trạng thái nâng cấp**. Đơn có cả hai loại hiển thị phần giao tự động ngay trong lúc chờ nâng cấp. Khách có thể mở lại để xem cùng nội dung. Nạp ví xong vẫn cần xác nhận mua hàng.
 
+### Thống kê sản phẩm theo ngày
+
+Chủ shop mở **Admin → Thống kê sản phẩm** rồi chọn **Hôm nay**, **Hôm qua** hoặc ngày cụ thể. Mở từ **Đơn hàng** để dùng ngày đang chọn. Báo cáo dùng ngày **thanh toán thành công** theo giờ Việt Nam, có thể khác ngày đặt. Nút làm mới lấy số liệu mới nhất. **Xuất CSV** tải chi tiết từng gói và tổng ngày.
+
+- Một đơn gồm 2 YouTube và 1 Canva được tính là 3 gói, 1 đơn. Các thời hạn cùng nhóm có thể mở **Chi tiết từng gói**. Từng lần nạp ngọc tính là một gói. Giao một phần không làm thay đổi doanh thu.
+- Doanh thu gồm tiền mua qua ví, ngân hàng và đơn 0đ đã hoàn tất thanh toán. Không tính tiền nạp vào ví. Khoản giảm chung được chia theo tỷ lệ giá sau Flash Sale, phần lẻ được phân bổ để tổng khớp đến từng đồng.
+- Lãi gộp bằng doanh thu trừ giá vốn lúc đặt, chưa trừ thuế, phí và chi phí vận hành. Nhập giá vốn mỗi gói ở **Sản phẩm**. Thay đổi giá vốn chỉ áp dụng cho đơn mới. Dấu **—** cho biết thiếu giá vốn hoặc đơn cũ chỉ lưu tổng giá vốn nên không thể tách theo từng sản phẩm.
+
 ### Duyệt đơn theo email
 
 Trong **Admin → Đơn hàng**, lọc theo **Hôm nay**, **Hôm qua** hoặc một ngày cụ thể. Ngày đặt tính theo giờ Việt Nam, kể cả khi quản trị viên ở nước ngoài. Có thể tìm theo tên hoặc email người mua, mã đơn và sản phẩm. Nút **Duyệt theo email** dùng tất cả trang kết quả sau khi lọc.

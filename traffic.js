@@ -1,5 +1,8 @@
 const { createHash } = require('node:crypto')
 const { limit } = require('./auth')
+const { ShopError } = require('./database')
+const { dayKey } = require('./public/order-batch')
+const productSales = require('./sales')
 const day = 86400000
 const offset = 7 * 3600000
 const midnight = (time) => Math.floor((time + offset) / day) * day - offset
@@ -26,6 +29,16 @@ function installPublic(app, db) {
   })
 }
 function installAdmin(app, db) {
+  app.get('/api/admin/sales', limit(60), async (req, res) => {
+    const { date } = req.query
+    const start =
+      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        ? Date.parse(date + 'T00:00:00+07:00')
+        : NaN
+    if (!Number.isFinite(start) || dayKey(start) !== date)
+      throw new ShopError(400, 'Ngày thanh toán không hợp lệ.')
+    res.json({ date, ...productSales(await db.daySales(start, start + day)) })
+  })
   app.get('/api/admin/live', limit(60), async (req, res) => {
     const now = Date.now()
     const days = [1, 7, 30].includes(+req.query.days) ? +req.query.days : 7

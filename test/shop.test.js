@@ -2593,3 +2593,80 @@ test('description pages are reencoded as images and invalid uploads leave the ex
   await save(current, { media: { video: '', spec: { kind: 'text', text: 'Dòng một\nDòng hai' } } })
   assert.equal((await user('media/0')).images.length, 1)
 })
+
+test('owner daily product report uses Vietnam payment day, actual quantity, frozen prices and line costs', async (t) => {
+  const { db, user, browser, gateway } = await shop(t)
+  const { admin, item, save } = await manage(browser, db)
+  const path = 'admin/sales?date='
+  await user(path + '2027-01-01', null, 401)
+  const staff = browser()
+  const invitee = { email: 'service@example.org', password: randomUUID() }
+  await admin('admin/staff', { ...invitee, current: customer.password, role: 'support' })
+  await staff('admin/auth', invitee)
+  await staff(path + '2027-01-01', null, 403)
+  for (const date of ['', '2027-02-29', '2027-1-1', 'invalid', '2027-01-01&date=2027-01-02'])
+    await admin(path + date, null, 400)
+  const now = Date.now()
+  await save(await item(1), {
+    cost: 15000,
+    sale_price: 30000,
+    sale_start: now - 1000,
+    sale_end: now + 900000,
+  })
+  await save(await item(2), { cost: 91000 })
+  await admin('admin/vouchers', {
+    id: 'SAVE10',
+    kind: 'percent',
+    amount: 10,
+    starts: now - 1000,
+    ends: now + 900000,
+    minimum: 1000,
+    capacity: 1,
+    enabled: true,
+  })
+  const p = await user('payments', {
+    ...order('payos'),
+    cart: { 1: 2, 2: 1 },
+    voucher: 'SAVE10',
+    amount: 143100,
+  })
+  await save(await item(1), { cost: 18000 })
+  await user('payments', order('payos'))
+  const deposit = await user('payments', topup())
+  const first = await user('payments', order('payos'))
+  const midnight = Date.parse('2026-12-31T17:00:00Z')
+  for (const payment of [deposit, first, p]) {
+    await user('payos/webhook', await gateway.event(payment.code))
+    await db.update('payments', { code: payment.code }, { paid_at: midnight - Number(payment === first) })
+  }
+  await admin('admin/orders/' + p.orderId + '/complete', { products: [1] })
+  const before = await admin(path + '2026-12-31')
+  assert.equal(before.totals.orders, 1)
+  assert.equal(before.totals.missing, 1)
+  assert.equal(before.totals.profit, null)
+  const report = await admin(path + '2027-01-01')
+  assert.deepEqual(report.totals, {
+    quantity: 3,
+    orders: 1,
+    revenue: 143100,
+    cost: 121000,
+    profit: 22100,
+    missing: 0,
+  })
+  assert.deepEqual(
+    report.products.map((p) => [p.id, p.quantity, p.revenue, p.cost, p.profit]),
+    [
+      [1, 2, 54000, 30000, 24000],
+      [2, 1, 89100, 91000, -1900],
+    ],
+  )
+  assert.ok(!JSON.stringify(report).includes(customer.email))
+  await admin('admin/orders/' + p.orderId + '/complete', {})
+  assert.deepEqual(await admin(path + '2027-01-01'), report)
+  assert.equal((await admin(path + '2027-01-02')).totals.orders, 0)
+  for (const rows of [await user('orders'), (await staff('admin/dashboard')).orders]) {
+    assert.ok(
+      rows.every((r) => !('cost' in r) && !('item_costs' in r) && r.items.every((i) => !('cost' in i))),
+    )
+  }
+})
