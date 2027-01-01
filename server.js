@@ -3,13 +3,14 @@ const offers = require('./offers')
 const commerce = require('./commerce')
 const { identity, audit } = require('./identity')
 const storefront = require('./storefront')
+const orderBatch = require('./public/order-batch')
 const policy = require('./policy')
 const express = require('express')
 const catalog = require('./catalog')
 const { delivery } = require('./delivery')
 const settings = require('./settings')
 const { connect, ShopError } = require('./database')
-const { installAuth, customer, limit, syncAdmin } = require('./auth')
+const { installAuth, customer, limit, syncAdmin, validEmail } = require('./auth')
 const { payments, payosConfig } = require('./payments')
 
 async function createApp(db, gateway, env = process.env) {
@@ -74,6 +75,7 @@ async function createApp(db, gateway, env = process.env) {
   app.get('/lucide.js', (req, res) => res.sendFile(__dirname + '/node_modules/lucide/dist/umd/lucide.min.js'))
   // Allow admin batches and multi-item checkouts with per-product license conditions.
   app.use(['/api/admin/design', '/api/admin/site', '/api/admin/products'], express.json({ limit: '8mb' }))
+  app.use('/api/admin/orders/complete-batch', express.json({ limit: '128kb' }))
   app.use('/api/admin/import', express.json({ limit: '2mb' }))
   app.use('/api/photo', express.json({ limit: '2mb' }))
   app.use(['/api/payments'], express.json({ limit: '256kb' }))
@@ -188,12 +190,7 @@ async function createApp(db, gateway, env = process.env) {
         status,
         terms,
         accepted,
-        messages: (chats.get(o.id) || []).map(({ author, text, created, ticket, stage }) => ({
-          author,
-          text,
-          created,
-          ...(ticket ? { ticket, stage } : {}),
-        })),
+        messages: storefront.history(chats.get(o.id) || []),
       }
     })
   }
@@ -291,7 +288,9 @@ async function createApp(db, gateway, env = process.env) {
       req.role === 'catalog'
         ? /^\/products(?:\/\d+)?$/.test(req.path)
         : req.role === 'support' &&
-          (/^\/orders\/[a-z0-9-]+\/(support|complete)$/.test(req.path) || req.path === '/warranty')
+          (/^\/orders\/[a-z0-9-]+\/(support|complete)$/.test(req.path) ||
+            req.path === '/orders/complete-batch' ||
+            req.path === '/warranty')
     if (req.role !== 'owner' && !common && !staffOk)
       throw new ShopError(403, 'Vai trò hiện tại không cho phép thao tác này.')
     if (req.method === 'POST') {
@@ -377,29 +376,63 @@ async function createApp(db, gateway, env = process.env) {
       customers,
     })
   })
+  // Payment, stock and wallet operations are deliberately outside fulfillment.
+  async function completeOrder(tx, id, emails) {
+    const order = await tx.one('orders', { id, state: 'Đã thanh toán' })
+    if (!order || !(await tx.one('payments', { order_id: id, status: 'paid' }))) return false
+    const items = JSON.parse(order.items)
+    if (emails && !orderBatch.covered(orderBatch.manual({ ...order, items }), emails)) return false
+    const updated = await tx.update(
+      'orders',
+      { id, state: 'Đã thanh toán' },
+      { state: 'Hoàn tất', completed: Date.now() },
+    )
+    if (!updated) return false
+    const gems = items.some((p) => p.gemOrder)
+    await require('./notifications').queue(
+      tx,
+      order.email,
+      gems ? 'Đơn nạp ngọc đã hoàn tất' : 'Gói của bạn đã được nâng cấp',
+      gems ? 'don-hang' : 'goi-pro',
+    )
+    return true
+  }
   app.post('/api/admin/orders/:id/complete', async (req, res) => {
-    const id = req.params.id
-    const ok = await db.transaction(async (tx) => {
-      if (!(await tx.one('payments', { order_id: id, status: 'paid' }))) return false
-      const result = await tx.update(
-        'orders',
-        { id, state: 'Đã thanh toán' },
-        { state: 'Hoàn tất', completed: Date.now() },
-      )
-      if (result) {
-        const order = await tx.one('orders', { id })
-        const gems = JSON.parse(order.items).some((p) => p.gemOrder)
-        await require('./notifications').queue(
-          tx,
-          order.email,
-          gems ? 'Đơn nạp ngọc đã hoàn tất' : 'Gói của bạn đã được nâng cấp',
-          gems ? 'don-hang' : 'goi-pro',
-        )
-      }
-      return result
-    })
+    const ok = await db.transaction((tx) => completeOrder(tx, req.params.id))
     if (!ok) throw new ShopError(409, 'Chỉ có thể hoàn tất đơn đã thanh toán và chưa giao.')
     res.json({})
+  })
+  app.post('/api/admin/orders/complete-batch', limit(12), async (req, res) => {
+    const { ids, emails } = req.body
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > orderBatch.maximum ||
+      new Set(ids).size !== ids.length ||
+      ids.some((id) => typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) ||
+      !Array.isArray(emails) ||
+      !emails.length ||
+      emails.length > orderBatch.maximum ||
+      emails.some((email) => typeof email !== 'string' || !validEmail(email) || /[,;]/.test(email))
+    )
+      throw new ShopError(
+        400,
+        'Kiểm tra danh sách đơn và email nhận hàng. Tối đa 100 đơn và 100 email mỗi lần.',
+      )
+    const recipients = new Set(emails.map((email) => email.toLowerCase()))
+    // Never expand an email to new orders here. Only the IDs confirmed in the preview may change.
+    const result = await db.transaction(async (tx) => {
+      const completed = [],
+        skipped = []
+      for (const id of ids) {
+        if (await completeOrder(tx, id, recipients)) {
+          await audit(tx, req.admin, 'Duyệt theo email · /orders/' + id + '/complete')
+          completed.push(id)
+        } else skipped.push(id)
+      }
+      return { completed, skipped }
+    })
+    res.json(result)
   })
   app.post('/api/admin/payments/:code/check', limit(30), async (req, res) => {
     const p = await pay.find(req.params.code)

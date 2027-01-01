@@ -870,6 +870,148 @@ test('public business information is opt-in, validated and independently protect
   assert.deepEqual((await user('orders'))[0].seller, info)
   assert.equal((await visitor('storefront')).phone, '')
 })
+test('batch preview normalizes pasted addresses, excludes non-delivery emails and flags ambiguous matches', () => {
+  const batch = require('../public/order-batch')
+  const { emails, duplicates, invalid } = batch.parse(
+    ' AN@EXAMPLE.ORG;an@example.org\nbinh@example.org, test\tother@example.org',
+  )
+  assert.deepEqual([...emails], ['an@example.org', 'binh@example.org', 'other@example.org'])
+  assert.equal(duplicates, 1)
+  assert.equal(invalid, 1)
+  const a = { id: 1, q: 1, recipients: ['an@example.org'] },
+    b = { ...a, recipients: ['binh@example.org'] }
+  const paid = { status: 'paid', state: 'Đã thanh toán', email: 'other@example.org' }
+  const orders = [
+    { ...paid, items: [a, { delivery: 'auto' }] },
+    { ...paid, items: [b] },
+    { ...paid, items: [b] },
+    { ...paid, items: [{ ...a, id: 2, recipients: ['outside@example.org'] }, b] },
+    { ...paid, items: [a], status: 'pending' },
+    { ...paid, items: [a], state: 'Hoàn tất' },
+    { ...paid, items: [{ delivery: 'auto' }] },
+  ]
+  const { rows, unmatched } = batch.preview(orders, emails)
+  assert.deepEqual(
+    rows.map((r) => [r.eligible, r.review]),
+    [
+      [true, false],
+      [true, true],
+      [true, true],
+      [false, true],
+    ],
+  )
+  assert.deepEqual(unmatched, ['other@example.org'])
+  assert.deepEqual(rows.at(-1).missing, ['outside@example.org'])
+  assert.equal(batch.preview(orders, emails, '1').rows.at(-1).outside, true)
+  assert.equal(batch.preview(orders, emails, '2').rows.length, 0)
+  assert.equal(
+    batch.covered(batch.manual({ email: customer.email, items: [{ q: 1 }] }), new Set([customer.email])),
+    true,
+  )
+})
+
+test('bulk fulfillment checks each payment and all manual recipients, never completes extra orders or double notifies', async (t) => {
+  const { user, gateway, db, browser, flushAudit } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const create = async (emails, paid = true) => {
+    const p = await user('payments', {
+      ...order('payos'),
+      cart: { 0: emails.length },
+      amount: 149000 * emails.length,
+      recipients: { 0: emails },
+    })
+    if (paid) await user('payos/webhook', await gateway.event(p.code))
+    return p.orderId
+  }
+  const a = 'alice@example.org',
+    b = 'bob@example.org'
+  const first = await create([a]),
+    second = await create([b]),
+    extra = await create([b]),
+    mixed = await create([a, b]),
+    unpaid = await create([a], false)
+  const path = 'admin/orders/complete-batch'
+  const body = { ids: [first, mixed, unpaid], emails: [a.toUpperCase()] }
+  await user(path, body, 401)
+  for (const invalid of [
+    { ids: [] },
+    { ids: [first, first] },
+    { ids: [{ order: first }] },
+    { ids: Array.from({ length: 101 }, () => randomUUID()) },
+    { emails: [] },
+    { emails: [a, 4] },
+    { emails: ['invalid'] },
+    { emails: Array(101).fill(a) },
+  ])
+    await admin(path, { ...body, ...invalid }, 400)
+  await db.insert('push_devices', {
+    id: randomUUID(),
+    session: randomUUID(),
+    email: customer.email,
+    payload: 'fixture',
+  })
+  const skipped = await admin(path, { ids: [first], emails: [customer.email] })
+  assert.deepEqual(skipped, { completed: [], skipped: [first] })
+  assert.deepEqual(await admin(path, body), { completed: [first], skipped: [mixed, unpaid] })
+  const completedAt = (await db.one('orders', { id: first })).completed
+  const retry = { ids: [first, second, mixed], emails: [a, b] }
+  const results = await Promise.all([admin(path, retry), admin(path, retry)])
+  assert.deepEqual(results.flatMap((r) => r.completed).sort(), [second, mixed].sort())
+  assert.equal((await db.one('orders', { id: first })).completed, completedAt)
+  assert.equal((await db.one('orders', { id: extra })).state, 'Đã thanh toán')
+  assert.equal((await db.one('payments', { order_id: unpaid })).status, 'pending')
+  assert.equal((await db.rows('push_queue')).length, 3)
+  await flushAudit()
+  const log = (await db.rows('audit')).filter((row) => row.action.startsWith('Duyệt theo email'))
+  assert.equal(log.length, 3)
+  assert.ok(log.every((row) => row.actor === customer.email && !row.action.includes('@')))
+})
+
+test('support agents can fulfill paid orders and resolve a conversation. A new buyer message reopens it', async (t) => {
+  const { user, browser, db, gateway } = await shop(t)
+  const { admin } = await manage(browser, db)
+  const invitee = { email: 'assistant@example.org', password: randomUUID() }
+  const config = { ...invitee, current: customer.password, role: 'support' }
+  await admin('admin/staff', config)
+  const staff = browser()
+  await staff('admin/auth', invitee)
+  const sale = await user('payments', order('payos'))
+  await user('payos/webhook', await gateway.event(sale.code))
+  const path = 'orders/' + sale.orderId + '/support'
+  const batch = { ids: [sale.orderId], emails: [customer.email] }
+  await browser()(path, null, 401)
+  const other = browser()
+  await other('auth', { ...customer, register: true, email: 'second@example.org' })
+  await other(path, null, 404)
+  await user(path, { text: 'Question', resolve: true }, 201)
+  assert.equal((await staff('admin/' + path))[0].resolved, undefined)
+  await db.insert('push_devices', {
+    id: randomUUID(),
+    session: randomUUID(),
+    email: customer.email,
+    payload: 'fixture',
+  })
+  await staff('admin/' + path, { text: 'Answer', resolve: true }, 201)
+  const messages = await user(path)
+  assert.equal(messages.length, 2)
+  assert.deepEqual(messages, (await user('orders'))[0].messages)
+  assert.equal(messages[1].resolved, true)
+  assert.ok(!JSON.stringify(messages).includes('@'))
+  const notices = await db.rows('push_queue')
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].tab, 'ho-tro')
+  assert.ok(!notices[0].title.includes('Answer'))
+  await user(path, { text: 'More info' }, 201)
+  const reopened = (await staff('admin/' + path)).at(-1)
+  assert.equal(reopened.author, 'buyer')
+  assert.equal(reopened.resolved, undefined)
+  assert.deepEqual((await staff('admin/orders/complete-batch', batch)).completed, [sale.orderId])
+  await admin('admin/staff', { ...config, role: 'catalog' })
+  await staff('admin/auth', invitee)
+  await staff('admin/' + path, null, 403)
+  await staff('admin/orders/complete-batch', batch, 403)
+})
+
 test('customer support conversations are scoped to the owner and staff, with server-assigned roles', async (t) => {
   const { user, browser, db } = await shop(t)
   const { admin } = await manage(browser, db)

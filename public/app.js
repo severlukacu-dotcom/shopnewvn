@@ -818,20 +818,23 @@ function support(order) {
     'Hỗ trợ đơn #' + escapeText(order.code || order.id.slice(0, 8)),
     `<form id="support">
     ${chatHistory(order, 'buyer')}
-    <button class="primary">${icon('send')} Gửi yêu cầu</button>
+    <button class="primary" type="submit">${icon('send')} Gửi yêu cầu</button>
     </form><button data-do="orders">Trở về đơn hàng</button>`,
   )
-  const thread = $('.thread')
-  thread.scrollTop = thread.scrollHeight
+  const sync = bindConversation(order, 'buyer')
   $('#support').onsubmit = async (event) => {
     event.preventDefault()
     const form = event.target
-    const send = form.querySelector('button')
+    const send = form.querySelector('[type="submit"]')
+    if (send.disabled) return
+    const text = form.elements.text.value
     send.disabled = true
     try {
-      await api('orders/' + order.id + '/support', { text: form.elements.text.value })
-      await orders()
-      notify('Đã tiếp nhận yêu cầu. Xem phản hồi trong mục Hỗ trợ của đơn này.')
+      await api('orders/' + order.id + '/support', { text })
+      if (!form.isConnected) return
+      if (form.elements.text.value === text) form.elements.text.value = ''
+      await sync()
+      if (form.isConnected) notify('Đã gửi. Phản hồi của shop sẽ hiện trong cuộc trò chuyện này.')
     } finally {
       send.disabled = false
     }

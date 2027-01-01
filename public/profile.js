@@ -115,7 +115,9 @@ function overview({ profile, purchases }) {
   const paid = purchases.filter((o) => o.status === 'paid')
   const spending = paid.reduce((n, o) => n + o.total, 0)
   const open = paid.filter((o) => o.state === 'Đã thanh toán').length
-  const replies = purchases.filter((o) => o.messages.at(-1)?.author === 'shop').length
+  const replies = purchases.filter(
+    (o) => o.messages.at(-1)?.author === 'shop' && !o.messages.at(-1).resolved,
+  ).length
   return (
     pageHeading(
       'Xin chào' + (profile.name ? ', ' + escapeText(profile.name) : '') + '!',
@@ -154,13 +156,21 @@ function accountSupport({ purchases }) {
     .filter((o) => o.messages.length)
     .sort((a, b) => b.messages.at(-1).created - a.messages.at(-1).created)
   return (
-    pageHeading('Hỗ trợ đơn hàng', 'Để gửi yêu cầu mới, chọn Hỗ trợ trong đơn cần kiểm tra.') +
-    `<div class="account-box">${
+    pageHeading('Hỗ trợ đơn hàng', 'Nhắn thêm trong cuộc trò chuyện để mở lại yêu cầu đã xử lý.') +
+    `<div class="account-box">
+    <a class="outline" href="#don-hang">${icon('message-square-plus')} Chọn đơn cần hỗ trợ</a>
+    ${
+      list.length
+        ? `<div class="inbox-filter"><label class="search">${icon('search')}<input type="search" id="threadSearch" placeholder="Mã đơn, sản phẩm, nội dung" aria-label="Tìm cuộc trò chuyện"></label>
+    <select id="threadFilter" aria-label="Trạng thái hỗ trợ"><option value="">Tất cả</option><option value="buyer">Chờ trả lời</option><option value="shop">Đã trả lời</option><option value="resolved">Đã xử lý</option></select></div>
+    <small id="noThreads" hidden>Không tìm thấy cuộc trò chuyện phù hợp.</small>`
+        : ''
+    }${
       list
         .map((o) => {
           const last = o.messages.at(-1)
           return `<button class="support-row" data-thread="${escapeText(o.id)}"><span>Đơn #${escapeText(o.code || o.id.slice(0, 8))} · ${dateText(last.created)}</span>
-      ${last.author === 'shop' ? badge('paid', 'Đã trả lời') : badge('pending', 'Chờ trả lời')}<small>${escapeText(last.text)}</small></button>`
+      ${threadBadge(o.messages)}<b>${o.items.map((p) => escapeText(p.name)).join(' · ')}</b><small>${escapeText(last.text)}</small></button>`
         })
         .join('') ||
       placeholder(
@@ -169,7 +179,7 @@ function accountSupport({ purchases }) {
         'Các câu hỏi và phản hồi sẽ được lưu theo từng đơn hàng.',
       )
     }
-    <a class="outline" href="#don-hang">Chọn đơn cần hỗ trợ</a></div><a class="guide-link" href="/chinh-sach#ho-tro">Quy trình hỗ trợ và khiếu nại</a>`
+    </div><a class="guide-link" href="/chinh-sach#ho-tro">Quy trình hỗ trợ và khiếu nại</a>`
   )
 }
 function editAccount({ profile: p }) {
@@ -241,6 +251,26 @@ function renderPersonal() {
     e.currentTarget.disabled = true
     await refreshPersonal()
     $('.reload')?.removeAttribute('disabled')
+  }
+  if (tab === 'ho-tro' && $('#threadSearch')) {
+    const rows = [...content.querySelectorAll('[data-thread]')].map((row) => {
+      const order = purchases.find((o) => o.id === row.dataset.thread)
+      const last = order.messages.at(-1)
+      return {
+        row,
+        status: last.resolved ? 'resolved' : last.author,
+        text: normalizeSearch(
+          [order.code, ...order.items.map((p) => p.name), ...order.messages.map((m) => m.text)].join(' '),
+        ),
+      }
+    })
+    $('#threadSearch').oninput = $('#threadFilter').onchange = () => {
+      const q = normalizeSearch($('#threadSearch').value),
+        status = $('#threadFilter').value
+      for (const entry of rows)
+        entry.row.hidden = !entry.text.includes(q) || !!(status && status !== entry.status)
+      $('#noThreads').hidden = rows.some((entry) => !entry.row.hidden)
+    }
   }
   if (tab === 'don-hang') {
     const filter = () => {

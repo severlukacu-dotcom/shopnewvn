@@ -30,6 +30,22 @@ async function conversations(db, filter) {
     (message) => message.order_id,
   )
 }
+function history(messages) {
+  return messages.map(({ author, text, created, ticket, stage }) => ({
+    author,
+    text,
+    created,
+    ...(ticket ? { ticket, stage } : stage === 'resolved' ? { resolved: true } : {}),
+  }))
+}
+function thread(db, staff) {
+  return async (req, res) => {
+    const order = await db.one('orders', { id: req.params.id, ...(staff ? {} : { email: req.email }) })
+    if (!order) throw new ShopError(404, 'Không tìm thấy đơn hàng.')
+    const messages = (await conversations(db, { order_id: order.id, email: order.email })).get(order.id) || []
+    res.json(history(messages))
+  }
+}
 function message(db, staff) {
   return async (req, res) => {
     const text = req.body.text
@@ -37,22 +53,34 @@ function message(db, staff) {
       throw new ShopError(400, 'Vui lòng nhập nội dung từ 1 đến 1.200 ký tự.')
     const order = await db.one('orders', { id: req.params.id, ...(staff ? {} : { email: req.email }) })
     if (!order) throw new ShopError(404, 'Không tìm thấy đơn hàng.')
-    await db.insert('support_messages', {
-      id: randomUUID(),
-      order_id: order.id,
-      email: order.email,
-      author: staff ? 'shop' : 'buyer',
-      text: text.trim(),
-      created: Date.now(),
+    await db.transaction(async (tx) => {
+      await tx.insert('support_messages', {
+        ...(staff && req.body.resolve === true ? { stage: 'resolved' } : {}),
+        id: randomUUID(),
+        order_id: order.id,
+        email: order.email,
+        author: staff ? 'shop' : 'buyer',
+        text: text.trim(),
+        created: Date.now(),
+      })
+      if (staff)
+        await require('./notifications').queue(
+          tx,
+          order.email,
+          'Cửa hàng đã trả lời yêu cầu hỗ trợ',
+          'ho-tro',
+        )
     })
     res.status(201).json({ ok: true })
   }
 }
 function installPublic(app, db) {
   app.get('/api/storefront', async (_, res) => res.json(await profile(db)))
+  app.get('/api/orders/:id/support', customer, limit(60), thread(db, false))
   app.post('/api/orders/:id/support', customer, limit(10), message(db, false))
 }
 function installAdmin(app, db) {
+  app.get('/api/admin/orders/:id/support', limit(60), thread(db, true))
   app.post('/api/admin/orders/:id/support', limit(30), message(db, true))
   app.post('/api/admin/storefront', async (req, res) => {
     const values = validate(req.body)
@@ -63,4 +91,4 @@ function installAdmin(app, db) {
     res.json(values)
   })
 }
-module.exports = { profile, conversations, installPublic, installAdmin }
+module.exports = { profile, conversations, history, installPublic, installAdmin }

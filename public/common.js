@@ -133,11 +133,6 @@ function agreementBox(title = 'điều khoản giao dịch') {
     <span>Tôi đồng ý với <a target="_blank" rel="noopener" href="/chinh-sach">${title}</a> và
     <a target="_blank" rel="noopener" href="/chinh-sach#bao-mat">chính sách bảo vệ dữ liệu</a>.</span></label>`
 }
-function chatHistory(order, viewer) {
-  return `<div class="thread">${order.messages.map((m) => `<div class="${m.author === viewer ? 'mine' : ''}"><small>${m.author === 'shop' ? 'ProMart' : 'Khách hàng'} · ${dateText(m.created)}</small>${escapeText(m.text)}</div>`).join('')}</div>
-  <label>Nội dung<textarea name="text" maxlength="1200" rows="3" required placeholder="Nhập nội dung liên quan đến đơn hàng"></textarea></label>
-  <small>Không gửi mật khẩu, mã kích hoạt, OTP hay thông tin thẻ.</small>`
-}
 function downloadFile(name, text, type = 'text/plain') {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob(['\uFEFF', text], { type: type + ';charset=utf-8' }))

@@ -47,6 +47,20 @@ Vào **Sản phẩm → Sửa → Cách giao gói Pro** để chọn riêng cho 
 
 Sau khi ví đã trừ tiền hoặc máy chủ xác minh thanh toán với payOS, người mua mở **Đơn hàng của tôi** và chọn **Nhận gói Pro** để sao chép nội dung đã cấp từ kho. Với đơn chỉ nâng cấp theo email, chọn **Xem trạng thái nâng cấp**. Đơn có cả hai loại hiển thị phần giao tự động ngay trong lúc chờ nâng cấp. Khách có thể mở lại để xem cùng nội dung. Nạp ví xong vẫn cần xác nhận mua hàng.
 
+### Duyệt đơn theo email
+
+Trong **Admin → Đơn hàng → Duyệt theo email**, chọn sản phẩm nếu cần. Dán tối đa 100 email nhận hàng, tách bằng xuống dòng, dấu phẩy, chấm phẩy hoặc khoảng trắng. Bấm **Đối chiếu**. Có thể sao chép các địa chỉ nhận ở từng đơn chờ giao bằng nút **Sao chép email**.
+
+- Chỉ xét đơn đã thanh toán, đang chờ giao thủ công. Email mua hàng chỉ dùng cho đơn cũ chưa lưu địa chỉ nhận. Dòng giao tự động đã xử lý riêng.
+- Kiểm tra mã đơn, gói, số lượng và từng địa chỉ. Đơn có nhiều lượt giao hoặc email trùng nhiều đơn phải chọn riêng. Thiếu một địa chỉ hoặc có sản phẩm thủ công ngoài bộ lọc thì phải đối chiếu lại.
+- Chỉ bấm **Duyệt** sau khi thực sự giao đủ. Shop kiểm tra lại từng đơn, ghi nhật ký và báo những đơn bị bỏ qua. Thao tác này không chuyển tiền, cộng ví, trừ kho thêm hoặc tự kích hoạt gói tại nhà cung cấp.
+
+### Hỗ trợ theo đơn
+
+Chủ shop và nhân viên hỗ trợ có thể vào **Đơn hàng → Hỗ trợ** hoặc mở **Hỗ trợ** để xem các hội thoại đang chờ trước. Tìm theo mã đơn, email, sản phẩm hoặc nội dung tin nhắn. Chọn mẫu để điền nội dung, chỉnh sửa trước khi gửi và đánh dấu **Đã xử lý** nếu cần. Khi khách nhắn thêm, yêu cầu tự về **Chờ trả lời**. Các trạng thái này độc lập với trạng thái thanh toán, giao hàng và bảo hành.
+
+Khách theo dõi trong **Tài khoản → Hỗ trợ**. Cửa sổ trò chuyện đang mở tự kiểm tra tin mới sau mỗi 15 giây khi tab hiển thị, giữ nguyên tin đang soạn và có nút **Làm mới**. Thông báo đẩy về phản hồi được xếp hàng cho thiết bị đã đăng ký, không chứa nội dung cuộc trò chuyện.
+
 ## Trang cá nhân và hướng dẫn mua hàng
 
 - Tại `/tai-khoan`, khách đăng nhập để xem tổng chi tiêu của các đơn đã thanh toán, lọc đơn, nhận hàng, xem giao dịch và trả lời hỗ trợ. Mục yêu thích dùng bộ nhớ trình duyệt. Hồ sơ trên máy chủ chỉ bổ sung tên hiển thị, màu đại diện và thời điểm đổi mật khẩu. Thay đổi mật khẩu cần mật khẩu hiện tại và hủy các phiên cũ.

@@ -65,7 +65,12 @@ const groups = {
     'Mua hàng': (r) => r.orderId,
   },
   customers: { 'Có số dư': (r) => r.balance > 0, 'Số dư 0đ': (r) => r.balance === 0 },
-  support: { 'Chờ trả lời': awaiting, 'Đã trả lời': (r) => !awaiting(r) },
+  support: {
+    'Chờ trả lời': awaiting,
+    'Đã trả lời': (r) => !awaiting(r) && !r.messages.at(-1)?.resolved,
+    'Đã xử lý': (r) => r.messages.at(-1)?.resolved,
+    'Đơn chờ giao': pending,
+  },
 }
 function selectTab(name, filter = '') {
   tab = name
@@ -123,7 +128,10 @@ async function dashboard() {
   $('#logout').hidden = false
   data.support = data.orders
     .filter((o) => o.messages.length)
-    .sort((a, b) => b.messages.at(-1).created - a.messages.at(-1).created)
+    .sort(
+      (a, b) =>
+        Number(awaiting(b)) - Number(awaiting(a)) || b.messages.at(-1).created - a.messages.at(-1).created,
+    )
   const waiting = data.support.filter(awaiting).length
   const paid = data.transactions.filter((p) => p.status === 'paid')
   const revenue = paid.filter((p) => p.orderId).reduce((n, p) => n + p.amount, 0)
@@ -167,6 +175,7 @@ async function dashboard() {
     <label class="search">${icon('search')}<input id="find" aria-label="Tìm kiếm" type="search" value="${escapeText(search)}"></label>
     <select id="segment" aria-label="Lọc danh sách"></select>
     <button id="export" class="outline">${icon('download')}Xuất CSV</button>
+    <button class="primary" id="approveEmails" hidden>${icon('mail-check')}Duyệt theo email</button>
     <button class="primary" id="newProduct" hidden>${icon('plus')} Thêm sản phẩm</button>
     </div>
     <div id="records"></div><div class="row pagination"><small id="total"></small>
@@ -175,6 +184,7 @@ async function dashboard() {
   $('#refresh').onclick = dashboard
   $('#profile').onclick = editSeller
   if (incomplete) $('#incomplete').onclick = editSeller
+  $('#approveEmails').onclick = approvalDialog
   $('#newProduct').onclick = () => editProduct()
   $('#config').onclick = editGateway
   $('#find').oninput = (e) => {
@@ -215,8 +225,14 @@ function table() {
     b.classList.toggle('current', b.dataset.tab === tab)
     b.setAttribute('aria-pressed', String(b.dataset.tab === tab))
   }
+  $('#approveEmails').hidden = tab !== 'orders' || data.role === 'catalog'
   $('#newProduct').hidden = tab !== 'products'
-  $('#find').placeholder = tab === 'products' ? 'Tìm tên hoặc danh mục' : 'Tìm theo mã hoặc email'
+  $('#find').placeholder =
+    tab === 'support'
+      ? 'Mã đơn, email, nội dung hỗ trợ'
+      : tab === 'products'
+        ? 'Tìm tên hoặc danh mục'
+        : 'Tìm theo mã hoặc email'
   const filter = normalizeSearch(search)
   const fields = {
     products: ['Sản phẩm', 'Danh mục', 'Giá bán', 'Có sẵn', 'Trạng thái', 'Thao tác'],
@@ -248,6 +264,7 @@ function table() {
           r.category,
           r.months != null ? planTerm.label(r) : '',
           r.items?.map((p) => p.name + ' ' + planTerm.label(p)).join(' '),
+          tab === 'support' ? r.messages.map((m) => m.text).join(' ') : '',
           r.items?.flatMap((p) => p.recipients || []).join(' '),
         ].join(' '),
       ).includes(filter),
@@ -301,10 +318,11 @@ function table() {
     if (tab === 'support') {
       const last = r.messages.at(-1)
       return [
-        details,
+        details + `<small>${r.items.map((p) => escapeText(p.name)).join(' · ')}</small>`,
         `<span class="excerpt">${escapeText(last.text)}</span><small>${dateText(last.created)}</small>`,
-        awaiting(r) ? badge('pending', 'Chờ trả lời') : badge('paid', 'Đã trả lời'),
-        `<button class="outline" data-reply="${r.id}">${icon('reply')} Trả lời</button>`,
+        threadBadge(r.messages),
+        `<div class="row-actions"><button class="outline" data-reply="${r.id}">${icon('reply')} Trả lời</button>
+        <button class="outline" data-open-order="${r.id}">Xem đơn</button></div>`,
       ]
     }
     const method =
@@ -342,9 +360,16 @@ function table() {
         '</small>' +
         (r.voucher ? `<small>${escapeText(r.voucher)} · −${money(r.discount)}</small>` : ''),
       badge(r.status, r.state),
-      complete
-        ? `<button class="primary" data-complete="${r.id}">${r.items.some((p) => p.gemOrder) ? 'Đã giao đủ' : 'Đã nâng cấp'}</button>`
-        : check,
+      `<div class="row-actions">
+      ${
+        complete
+          ? `<button class="primary" data-complete="${r.id}">${r.items.some((p) => p.gemOrder) ? 'Đã giao đủ' : 'Đã nâng cấp'}</button>
+        <button class="outline" data-copy-recipients="${r.id}">${icon('copy')} Sao chép email</button>`
+          : check === '—'
+            ? ''
+            : check
+      }
+      <button class="outline" data-reply="${r.id}">${icon('messages-square')} Hỗ trợ</button></div>`,
     ]
   })
   $('#records').innerHTML =
@@ -356,8 +381,28 @@ function table() {
 root.addEventListener('click', async (e) => {
   const person = e.target.closest('[data-customer]')
   if (person) return customerDetail(person.dataset.customer)
+  const orderLink = e.target.closest('[data-open-order]')
+  if (orderLink) {
+    selectTab('orders')
+    const order = data.orders.find((o) => o.id === orderLink.dataset.openOrder)
+    search = $('#find').value = String(order.code || order.id)
+    table()
+    return
+  }
+  const copy = e.target.closest('[data-copy-recipients]')
+  if (copy) {
+    const order = data.orders.find((o) => o.id === copy.dataset.copyRecipients)
+    const emails = orderBatch.manual(order).flatMap((line) => line.recipients)
+    try {
+      await navigator.clipboard.writeText(emails.join('\n'))
+      notify('Đã sao chép ' + emails.length + ' email nhận hàng.')
+    } catch {
+      notify('Trình duyệt chưa cho phép sao chép. Hãy chọn email trong đơn.')
+    }
+    return
+  }
   const thread = e.target.closest('[data-reply]')
-  if (thread) return reply(data.support.find((o) => o.id === thread.dataset.reply))
+  if (thread) return reply(data.orders.find((o) => o.id === thread.dataset.reply))
   const edit = e.target.closest('[data-product]')
   if (edit) return editProduct(data.products.find((p) => p.id === Number(edit.dataset.product)))
   const lock = e.target.closest('[data-lock]')
@@ -474,16 +519,16 @@ function editSeller() {
 function reply(order) {
   edit(
     'Hỗ trợ đơn #' + escapeText(order.code || order.id.slice(0, 8)),
-    `<small class="break">${escapeText(order.email)} · ${escapeText(order.state)}</small>
-    ${chatHistory(order, 'shop')}`,
+    `<small class="break">${escapeText(order.email)}</small>
+    ${chatHistory(order, 'shop')}
+    <label class="switch"><input type="checkbox" name="resolve">Đánh dấu đã xử lý sau khi gửi</label>`,
     'Gửi phản hồi',
-    async ({ text }) => {
-      await api('admin/orders/' + order.id + '/support', { text })
+    async ({ text, resolve }) => {
+      await api('admin/orders/' + order.id + '/support', { text, resolve: resolve === 'on' })
       return 'Đã gửi trả lời vào đơn hàng.'
     },
   )
-  const messages = $('.thread')
-  messages.scrollTop = messages.scrollHeight
+  bindConversation(order, 'shop')
 }
 function gemFields(p) {
   return `<div class="hint gem-editor">
